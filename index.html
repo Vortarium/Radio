@@ -40,7 +40,28 @@
   button { padding:0 8px; cursor:pointer; } button:hover, button.on { background:#c8c8c8; color:#000; }
   input[type=range] { width:80px; vertical-align:middle; }
   input[type=radio] { vertical-align:middle; }
+  #evh { font-size:15px; padding:0 8px; color:#808080; }
+  #evlive { padding:0 8px; font-size:16px; white-space:nowrap; display:none; background:#101010; }
+  .modal { position:fixed; inset:0; background:rgba(0,0,0,.82); display:none; align-items:center; justify-content:center; z-index:50; padding:8px; }
+  .mbox { background:#000; width:min(920px,100%); max-height:100%; overflow:auto; }
+  .mhd { display:flex; justify-content:space-between; align-items:center; }
+  .mhd button { background:#000; color:#c8c8c8; border:1px solid #000; }
+  #pick { display:grid; grid-template-columns:1.1fr 1fr 1fr 1fr 1.7fr; gap:8px; padding:8px; }
+  .lst { max-height:210px; overflow:auto; display:flex; flex-wrap:wrap; gap:3px; align-content:flex-start; }
+  .lst button { min-width:38px; }
+  #player { padding:4px 8px 8px; border-top:1px dotted #707070; }
+  #strWrap { position:relative; margin:8px 0 2px; border:1px solid #808080; line-height:0; background:#000; }
+  #strWrap canvas { display:block; width:100%; }
+  #indC { height:16px; border-bottom:1px solid #808080; } #specC { height:280px; }
+  #scrub { position:absolute; inset:0; width:100%; height:100%; margin:0; background:transparent; -webkit-appearance:none; appearance:none; cursor:ew-resize; }
+  #scrub::-webkit-slider-runnable-track { background:transparent; height:297px; }
+  #scrub::-webkit-slider-thumb { -webkit-appearance:none; width:3px; height:297px; background:#fff; border:1px solid #000; }
+  #scrub::-moz-range-track { background:transparent; height:297px; }
+  #scrub::-moz-range-thumb { width:2px; height:295px; background:#fff; border:1px solid #000; border-radius:0; }
+  #strLbl { display:flex; justify-content:space-between; font-size:15px; color:#808080; }
+  #plInfo { display:flex; flex-wrap:wrap; gap:6px 18px; align-items:center; margin-top:6px; }
   @media (max-width:820px) {
+    #pick { grid-template-columns:1fr 1fr; }
     body { height:auto; overflow:auto; }
     #main { grid-template-columns:1fr; }
     #wrap { flex:none; height:55vh; }
@@ -57,6 +78,7 @@
   <td>Viewers: <span class="y" id="viewers">-</span></td>
   <td>Up: <span class="y" id="up">-</span></td>
   <td>Src: <span id="src">-</span></td>
+  <td>Ping: <span id="latency" class="dim">--</span></td>
   <td>Last: <span id="last">-</span></td>
   <td style="text-align:right;width:100%" id="clock">--:--:-- ET</td>
 </tr></table>
@@ -74,7 +96,7 @@
       </select>
       &nbsp;Floor<input type="range" id="floor" min="0" max="200" value="55">
       Ceil<input type="range" id="ceil" min="60" max="255" value="215">
-      &nbsp;<button id="bListen">LISTEN: OFF</button><input type="range" id="lvol" min="0" max="100" value="60" title="volume">
+      &nbsp;<button id="bListen">LISTEN: OFF</button><input type="range" id="lvol" min="0" max="100" value="60" title="volume"> <button id="bLogs">LOGS</button>
     </div>
     <div id="wrap"><canvas id="spec"></canvas><div id="axes"></div><div id="ovl"><span id="ovlText">RadioNetwork is Offline</span></div></div>
     <div id="ruler"></div>
@@ -97,11 +119,37 @@
       <pre id="cipher" class="g" style="padding:1px 8px;min-height:3.45em">NO CARRIER</pre>
     </section>
     <section class="box grow">
-      <div class="hd">TIMELINE (ET)</div>
-      <div id="ev"><div class="dim">no events yet</div></div>
+      <div class="hd">ANOMALIES (ET)</div>
+      <div id="evh"><span class="g">&lt;50%</span> <span class="y">50-75%</span> <span class="r">&gt;75%</span> loudness</div>
+      <div id="evlive"></div>
+      <div id="ev"><div class="dim">no audio yet</div></div>
     </section>
   </aside>
 </div>
+
+<div class="modal" id="logsModal"><div class="box mbox">
+  <div class="hd mhd"><span>LOGS (ET) - spectrogram history. Pick year, month, day, hour, minute, then drag the line. Live feed keeps running (muted).</span><button id="logsX">[X]</button></div>
+  <div id="pick">
+    <div><div class="dim">YEAR</div><div class="lst" id="cYear"></div></div>
+    <div><div class="dim">MONTH</div><div class="lst" id="cMonth"></div></div>
+    <div><div class="dim">DAY</div><div class="lst" id="cDay"></div></div>
+    <div><div class="dim">HOUR</div><div class="lst" id="cHour"></div></div>
+    <div><div class="dim">MINUTE</div><div class="lst" id="cMin"></div></div>
+  </div>
+  <div id="logsMsg" class="dim" style="padding:0 8px 6px"></div>
+  <div id="player" style="display:none">
+    <div id="plTitle" class="y"></div>
+    <div id="strWrap"><canvas id="indC" width="960" height="16"></canvas><canvas id="specC" width="960" height="280"></canvas><input type="range" id="scrub" min="0" max="2399" value="0"></div>
+    <div id="strLbl"><span>:00</span><span>:15</span><span>:30</span><span>:45</span><span>:59</span></div>
+    <div id="plInfo">
+      <button id="plPlay">PLAY</button>
+      <span><span class="dim">Time</span> <span id="plTime" class="c">--:--:--</span></span>
+      <span><span class="dim">Loudness</span> <span id="plLvl">-</span></span>
+      <span><span class="dim">Encoded</span> <span id="plEnc" class="g">-----</span></span>
+    </div>
+    <div class="dim" style="font-size:15px;margin-top:4px">Bar above the spectrogram = loudness: green under 50%, yellow 50-75%, red over 75%. Black = nothing was playing. PLAY / dragging turns the saved spectrogram into notes (no real sound is stored).</div>
+  </div>
+</div></div>
 
 <script type="module">
 /* ============================ CONFIG ============================ */
@@ -117,19 +165,20 @@ const firebaseConfig = {
 };
 const OFFLINE_AFTER_MS = 8000;
 const VIEWER_BEAT_MS = 20000, VIEWER_FRESH_MS = 180000;   // each open tab/file re-announces itself every 20 s
-const LOG_DEFAULT_MIN = 0.1, LOG_DEFAULT_MAX = 10000;   // log view starts here...
-const EXPAND_THRESHOLD = 120;                           // ...and grows if a band outside it exceeds this (0-255)
+const LOG_DEFAULT_MIN = 10, LOG_DEFAULT_MAX = 10000;    // log view: minimum is fixed at 10 Hz
+const EXPAND_THRESHOLD = 120;                           // top end grows if a band above 10 kHz exceeds this (0-255)
 const EXPAND_HOLD_MS = 10000;                           // ...and shrinks back after this long without signal
+const SEG_GAP_MS = 1500, SEG_MAX_MS = 30000;            // audio segments (anomaly entries), same as pusher.py
 /* ================================================================ */
 
 const $ = id => document.getElementById(id);
 const clamp = (v,a,b) => Math.min(b, Math.max(a, v));
 const DEMO = new URLSearchParams(location.search).has("demo");
 const LINN = 256, NLOG = 512;               // must match BANDS_LIN / BANDS_LOG in pusher.py
-let META = {fmin:0.01, fmax:20947, linMax:8000, fps:12, source:"-"};
+let META = {fmin:10, fmax:20947, linMax:8000, fps:12, source:"-"};
 let F = {level:0, peak:0, f0:0, cent:0, ml:-1, sl:-1, log:new Uint8Array(NLOG), lin:new Uint8Array(LINN)};
 let lastT = 0, offset = 0, everConnected = false, t0 = Date.now(), online = false, hadFrame = false;
-let view = {min:LOG_DEFAULT_MIN, max:LOG_DEFAULT_MAX}, holdUp = 0, holdLo = 0;
+let view = {min:LOG_DEFAULT_MIN, max:LOG_DEFAULT_MAX}, holdUp = 0;
 
 /* ---------- palettes ---------- */
 const STOPS = {
@@ -161,12 +210,10 @@ function buildRowMap(N){
 }
 function updateView(log){
   const N=log.length, now=performance.now();
-  const hiIdx=Math.ceil(logIdx(baseMax(),N)), loIdx=Math.floor(logIdx(LOG_DEFAULT_MIN,N));
+  const hiIdx=Math.ceil(logIdx(baseMax(),N));
   for(let i=hiIdx+1;i<N;i++)  if(log[i]>EXPAND_THRESHOLD){ holdUp=now+EXPAND_HOLD_MS; break; }
-  for(let i=0;i<loIdx;i++)    if(log[i]>EXPAND_THRESHOLD){ holdLo=now+EXPAND_HOLD_MS; break; }
   const wantMax = now<holdUp ? META.fmax : baseMax();
-  const wantMin = now<holdLo ? META.fmin : LOG_DEFAULT_MIN;
-  if(wantMax!==view.max || wantMin!==view.min){ view.max=wantMax; view.min=wantMin; buildAxes(); dirty=true; }
+  if(wantMax!==view.max || LOG_DEFAULT_MIN!==view.min){ view.max=wantMax; view.min=LOG_DEFAULT_MIN; buildAxes(); dirty=true; }
 }
 
 /* ---------- spectrogram ---------- */
@@ -224,7 +271,6 @@ function buildAxes(){
     const f=Math.pow(10,p); add(Math.log(f/view.min)/span, fmt(f));
   }
   if(view.max > baseMax()*1.01) add(1, fmt(view.max)+" (auto)", "ext");
-  if(view.min < LOG_DEFAULT_MIN*0.99) add(0.0001, fmt(view.min)+" (auto)", "ext");
 }
 function buildRuler(){
   const secs = Math.round(W/(K*META.fps)), r=$("ruler"); r.innerHTML="";
@@ -242,7 +288,7 @@ const utc_unused = ms => { const d=new Date(ms); return pad(d.getUTCHours())+":"
 setInterval(()=>{ $("clock").textContent=et(Date.now())+" ET"; },1000);
 
 /* ---------- incoming frame ---------- */
-let voiceHold = 0, lastKind = "", kindSince = 0, demoEvents = [];
+let voiceHold = 0, demoEvents = [];
 function onFrame(fr){
   const prev = hadFrame ? F : fr; F = fr; hadFrame = true;
   updateView(fr.log); pushFrame(prev, fr);
@@ -259,8 +305,10 @@ function onFrame(fr){
   const kind = L<0.04?"silence": voiced?"voice / pitched": crest>0.5?"pure tone": crest<0.22?"noise / hiss":"music / complex";
   $("kind").textContent=kind;
   $("voice").innerHTML = voiced ? '<span class="g">YES f0 '+fr.f0.toFixed(0)+' Hz</span>' : "none";
-  if(DEMO && kind!==lastKind && now-kindSince>700){ lastKind=kind; kindSince=now;
-    demoEvents.push({t:Date.now(),k:kind,d:L>0.04?"peak "+Math.round(fr.peak)+" Hz":""}); renderEvents(demoEvents.slice(-40).reverse()); }
+  const done=segFeed(L, Date.now(), fr.peak);
+  if(done && DEMO){ demoEvents.push({t:done.t,d:done.last-done.t,l:done.peak,p:Math.round(done.hz)}); renderEvents(demoEvents.slice(-30).reverse()); }
+  renderLive();
+  if(DEMO) demoRecord(fr);
   listenUpdate(fr);
 }
 function frameFromDb(v){
@@ -270,15 +318,35 @@ function frameFromDb(v){
   return {log,lin,level:v.l,peak:v.p,f0:v.f,cent:v.c,ml:v.m===undefined?-1:v.m,sl:v.y===undefined?-1:v.y};
 }
 
-/* ---------- timeline ---------- */
+/* ---------- anomalies (audio playing, by loudness) ----------
+   green < 50%, yellow 50-75%, red > 75%. The pusher writes ONE small entry per stretch of audio;
+   the entry being played right now is built from the live frames (no extra downloads). */
+const ACT = () => META.active!==undefined ? META.active : 0.12;
+const lvCls = l => l>0.75?"r" : l>=0.5?"y" : "g";
+const lvTag = l => l>0.75?"ANOMALY" : l>=0.5?"ELEVATED" : "NORMAL";
+const bar8 = l => { const n=Math.round(clamp(l,0,1)*8); return "["+"#".repeat(n)+".".repeat(8-n)+"] "+Math.round(l*100)+"%"; };
+let seg = null, lastLive = "";
+function segFeed(lv, now, hz){
+  if(lv>=ACT()){
+    if(!seg) seg={t:now,peak:lv,last:now,hz:hz||0};
+    else { if(lv>seg.peak){ seg.peak=lv; seg.hz=hz||seg.hz; } seg.last=now; }
+    if(now-seg.t>SEG_MAX_MS){ const d=seg; seg=null; return d; }
+  } else if(seg && now-seg.last>SEG_GAP_MS){ const d=seg; seg=null; return d; }
+  return null;
+}
+function renderLive(){
+  const b=$("evlive");
+  const html = (seg && online) ? '<span class="dim">NOW      </span><span class="'+lvCls(seg.peak)+'">'+bar8(seg.peak)+" "+lvTag(seg.peak)+"</span>" : "";
+  if(html===lastLive) return; lastLive=html; b.innerHTML=html; b.style.display=html?"block":"none";
+}
 function renderEvents(list){
   const box=$("ev"); box.innerHTML="";
-  if(!list.length){ const d=document.createElement("div"); d.className="dim"; d.textContent="no events yet"; box.appendChild(d); return; }
+  if(!list.length){ const d=document.createElement("div"); d.className="dim"; d.textContent="no audio yet"; box.appendChild(d); return; }
   for(const e of list){
-    const d=document.createElement("div");
+    const l=+e.l||0, d=document.createElement("div");
     const a=document.createElement("span"); a.className="dim"; a.textContent=et(e.t)+" ";
-    const b=document.createElement("span"); b.className="c"; b.textContent=e.k+" ";
-    const c=document.createElement("span"); c.textContent=e.d||"";
+    const b=document.createElement("span"); b.className=lvCls(l); b.textContent=bar8(l)+" "+lvTag(l);
+    const c=document.createElement("span"); c.className="dim"; c.textContent=e.d>=1000?" "+Math.round(e.d/1000)+"s":"";
     d.append(a,b,c); box.appendChild(d);
   }
 }
@@ -307,112 +375,91 @@ setInterval(updateState, 500);
 
 /* ---------- re-encoded stream (visual encoding, one group per second) ---------- */
 const groups=[];
+function cipherGroup(log, level){
+  let h=2166136261>>>0;
+  for(let i=0;i<log.length;i+=16) h=Math.imul(h^log[i],16777619)>>>0;
+  h=Math.imul(h^Math.round(level*255),16777619)>>>0;
+  return String(h%100000).padStart(5,"0");
+}
 setInterval(()=>{
   if(!online||!hadFrame) return;
-  let h=2166136261>>>0;
-  for(let i=0;i<F.log.length;i+=16) h=Math.imul(h^F.log[i],16777619)>>>0;
-  h=Math.imul(h^Math.round(F.level*255),16777619)>>>0;
-  groups.push(String(h%100000).padStart(5,"0")); if(groups.length>12) groups.shift();
+  groups.push(cipherGroup(F.log,F.level)); if(groups.length>12) groups.shift();
   const lines=[]; for(let i=0;i<groups.length;i+=4) lines.push(groups.slice(i,i+4).join(" "));
   $("cipher").textContent=lines.join("\n");
 },1000);
 
-/* ---------- listen: the spectrogram is turned into a radio-station sound ----------
-   Instead of smooth static, the live spectrum is converted into digital "transmissions":
-     - up to 3 BEEPERS follow the strongest spectral peaks (pitch moved into the 500-2700 Hz radio range,
-       quantised to 10 Hz steps, volume in hard steps, auto-released like a beacon)
-     - a BUZZER (rough 25 Hz-chopped saw) answers energy in the bass (40-300 Hz)
-     - short bit-crushed NOISE BURSTS fire on sudden spectral changes / strong highs
-   Same Floor/Ceil sliders as the spectrogram. Only spectrum numbers are published, never raw audio. */
-let ac=null; const audio=()=>{ ac=ac||new (window.AudioContext||window.webkitAudioContext)(); ac.resume(); return ac; };
-const HOLD=1.4, REST=0.6, STEPS=[0,0.35,0.65,1];
-let L=null, prevX=null, lastBurst=0;
-function mkVoice(a,type,amp,dest,freq){
-  const o=a.createOscillator(), g=a.createGain(); o.type=type; o.frequency.value=freq||440; g.gain.value=0; o.connect(g); g.connect(dest); o.start();
-  return {o,g,amp,fin:0,on:false,start:0,restUntil:0};
-}
-function vGain(v,val){ const t=L.a.currentTime; v.g.gain.cancelScheduledValues(t); v.g.gain.setValueAtTime(v.g.gain.value,t); v.g.gain.linearRampToValueAtTime(val,t+0.006); }
+/* ---------- listen: direct spectral sonification ----------
+   Every detected spectral peak is played at its measured frequency at the same time.
+   No cycling, hashing, pitch jitter, random note lengths, low-pass filter, or compressor.
+   This is spectrum-based resynthesis, not a recording of the original waveform: the
+   published data contains magnitudes/frequencies, not the original audio samples/phases. */
+let ac=null;
+const audio=()=>{ ac=ac||new (window.AudioContext||window.webkitAudioContext)(); ac.resume(); return ac; };
+const NV=8, SEPL=0.12;
+let L=null;
 function listenStart(){
-  const a=audio(), master=a.createGain(), comp=a.createDynamicsCompressor();
-  master.gain.value=((+$("lvol").value)/100)**2*0.6; master.connect(comp); comp.connect(a.destination);
-  const voices=[mkVoice(a,"sine",0.26,master), mkVoice(a,"sine",0.2,master), mkVoice(a,"square",0.07,master)];
-  // buzzer: saw -> band-pass -> 25 Hz square chop
-  const bo=a.createOscillator(); bo.type="sawtooth"; bo.frequency.value=110;
-  const bbp=a.createBiquadFilter(); bbp.type="bandpass"; bbp.frequency.value=900; bbp.Q.value=0.8;
-  const chop=a.createGain(); chop.gain.value=0.5;
-  const lfo=a.createOscillator(); lfo.type="square"; lfo.frequency.value=25; const lg=a.createGain(); lg.gain.value=0.5; lfo.connect(lg); lg.connect(chop.gain);
-  const bg=a.createGain(); bg.gain.value=0; bo.connect(bbp); bbp.connect(chop); chop.connect(bg); bg.connect(master); bo.start(); lfo.start();
-  const buzz={o:bo,g:bg,amp:0.9,fin:0,on:false,start:0,restUntil:0};
-  // noise bursts: sample-and-hold (bit-crushed) white noise
-  const nb=a.createBuffer(1,a.sampleRate,a.sampleRate), d=nb.getChannelData(0);
-  for(let i=0;i<d.length;){ const run=1+Math.floor(Math.random()*4), v=Math.random()*2-1; for(let k=0;k<run&&i<d.length;k++) d[i++]=v; }
-  const ns=a.createBufferSource(); ns.buffer=nb; ns.loop=true;
-  const nbp=a.createBiquadFilter(); nbp.type="bandpass"; nbp.frequency.value=3000; nbp.Q.value=0.7;
-  const ng=a.createGain(); ng.gain.value=0; ns.connect(nbp); nbp.connect(ng); ng.connect(master); ns.start();
-  L={a,master,comp,voices,buzz,bo,lfo,ns,nbp,ng}; prevX=null;
+  const a=audio(), master=a.createGain();
+  master.gain.value=((+$("lvol").value)/100)**2*0.6;
+  master.connect(a.destination);
+  const voices=Array.from({length:NV},()=>{
+    const o=a.createOscillator(), g=a.createGain();
+    o.type="sine"; o.frequency.value=440; g.gain.value=0;
+    o.connect(g); g.connect(master); o.start();
+    return {o,g};
+  });
+  L={a,master,voices};
   $("bListen").textContent="LISTEN: ON"; $("bListen").classList.add("on");
 }
 function listenStop(){
   if(!L) return;
-  try{ L.voices.forEach(v=>v.o.stop()); L.bo.stop(); L.lfo.stop(); L.ns.stop(); L.master.disconnect(); L.comp.disconnect(); }catch(_){}
+  try{ L.voices.forEach(v=>{v.gain.gain.cancelScheduledValues(L.a.currentTime);v.o.stop();}); L.master.disconnect(); }catch(_){}
   L=null; $("bListen").textContent="LISTEN: OFF"; $("bListen").classList.remove("on");
 }
 function listenMute(){
-  if(!L) return; const t=L.a.currentTime;
-  [...L.voices,L.buzz].forEach(v=>{ v.on=false; v.fin=0; v.g.gain.setTargetAtTime(0,t,0.05); });
-  L.ng.gain.setTargetAtTime(0,t,0.05);
+  if(!L) return;
+  const t=L.a.currentTime;
+  L.voices.forEach(v=>v.gain.gain.setTargetAtTime(0,t,0.008));
 }
-const radioHz = f => { const p=clamp(Math.log(f/60)/Math.log(100),0,1); return Math.round(500*Math.pow(5.4,p)/10)*10; };
-const stepOf = x => x<0.18?0 : x<0.45?1 : x<0.72?2 : 3;
-function voiceUpdate(v, fin, step, outHz){          // fin = source Hz or 0
-  const now=performance.now()/1000;
-  if(!fin || !step){ v.on=false; v.fin=0; v.restUntil=0; vGain(v,0); return; }
-  if(!v.fin || Math.abs(Math.log(fin/v.fin))>0.12){ v.on=true; v.start=now; v.restUntil=0; v.fin=fin; }   // new pitch = new beep
-  if(now<v.restUntil){ vGain(v,0); return; }
-  if(!v.on){ v.on=true; v.start=now; }
-  if(now-v.start>HOLD){ v.on=false; v.restUntil=now+REST; vGain(v,0); return; }                              // beacon-style release
-  const t=L.a.currentTime; v.o.frequency.setValueAtTime(outHz,t); vGain(v,STEPS[step]*v.amp);
+function findPeaks(log, lo, hi){
+  const N=log.length, sc=1/Math.max(5,hi-lo), X=new Float32Array(N);
+  for(let i=0;i<N;i++) X[i]=clamp((log[i]-lo)*sc,0,1);
+  const i0=clamp(Math.round(logIdx(META.fmin,N)),1,N-2), i1=clamp(Math.round(logIdx(META.fmax,N)),1,N-2);
+  const span=Math.log(META.fmax/META.fmin), found=[];
+  for(let i=i0;i<i1;i++) if(X[i]>0.025 && X[i]>=X[i-1] && X[i]>X[i+1]){
+    const dd=X[i-1]-2*X[i]+X[i+1], off=dd?clamp(0.5*(X[i-1]-X[i+1])/dd,-.5,.5):0;
+    found.push({f:META.fmin*Math.exp((i+off)/(N-1)*span), x:X[i]});
+  }
+  found.sort((p,q)=>q.x-p.x);
+  const out=[];
+  for(const p of found){
+    if(out.every(q=>Math.abs(Math.log(p.f/q.f))>SEPL)) out.push(p);
+    if(out.length===NV) break;
+  }
+  return out;
 }
 function listenUpdate(fr){
   if(!L) return;
-  const a=L.a, t=a.currentTime, now=performance.now()/1000, N=fr.log.length;
-  const lo=+$("floor").value, hi=Math.max(lo+5,+$("ceil").value), sc=1/(hi-lo);
-  const X=new Float32Array(N); for(let i=0;i<N;i++) X[i]=clamp((fr.log[i]-lo)*sc,0,1);
-  const fAt=i=>META.fmin*Math.pow(META.fmax/META.fmin,i/(N-1)), idx=f=>clamp(Math.round(logIdx(f,N)),1,N-2);
-  // --- beepers: strongest peaks 60 Hz - 6 kHz
-  const found=[]; for(let i=idx(60); i<idx(6000); i++)
-    if(X[i]>0.18 && X[i]>=X[i-1] && X[i]>X[i+1]){ const dd=X[i-1]-2*X[i]+X[i+1], off=dd?clamp(0.5*(X[i-1]-X[i+1])/dd,-.5,.5):0; found.push({f:fAt(i+off),x:X[i]}); }
-  found.sort((p,q)=>q.x-p.x);
-  const free=[]; for(const p of found){ if(free.every(s=>Math.abs(Math.log(p.f/s.f))>0.15)) free.push(p); if(free.length===3) break; }
-  const asg=[null,null,null];
-  L.voices.forEach((v,k)=>{ if(!v.on||!v.fin) return; let best=-1,bd=0.15;
-    free.forEach((p,j)=>{ const dl=Math.abs(Math.log(p.f/v.fin)); if(dl<bd){ bd=dl; best=j; } });
-    if(best>=0) asg[k]=free.splice(best,1)[0]; });
-  L.voices.forEach((v,k)=>{ if(!asg[k] && free.length) asg[k]=free.shift(); });
-  L.voices.forEach((v,k)=>{ const p=asg[k]; if(p) voiceUpdate(v,p.f,stepOf(p.x),radioHz(p.f)); else voiceUpdate(v,0,0,0); });
-  // --- buzzer: bass 40-300 Hz
-  let bi=idx(40), bx=0; for(let i=idx(40); i<=idx(300); i++) if(X[i]>bx){ bx=X[i]; bi=i; }
-  const bf=fAt(bi); voiceUpdate(L.buzz, bx>0.3?bf:0, bx>0.3?stepOf(bx):0, 0);
-  if(L.buzz.fin) L.bo.frequency.setValueAtTime(clamp(bf,60,240),t);
-  // --- noise bursts: sudden rises in the spectrum or strong highs
-  let flux=0; if(prevX && prevX.length===N){ for(let i=0;i<N;i++){ const dl=X[i]-prevX[i]; if(dl>0) flux+=dl; } flux/=N; } prevX=X;
-  let xhi=0; for(let i=idx(4000); i<=idx(16000); i++) if(X[i]>xhi) xhi=X[i];
-  if((flux>0.02||xhi>0.5) && now-lastBurst>0.22 && fr.level>=0.04){
-    lastBurst=now; const len=0.05+Math.min(0.15,flux*2+xhi*0.06), gv=0.12+0.25*Math.max(xhi,Math.min(1,flux*10));
-    L.nbp.frequency.setValueAtTime(clamp(fr.cent||3000,1200,7000),t);
-    L.ng.gain.cancelScheduledValues(t); L.ng.gain.setValueAtTime(gv,t); L.ng.gain.setValueAtTime(gv,t+len); L.ng.gain.linearRampToValueAtTime(0,t+len+0.01);
-  }
+  const peaks=findPeaks(fr.log,+$("floor").value,Math.max(+$("floor").value+5,+$("ceil").value));
+  const t=L.a.currentTime;
+  L.voices.forEach((v,i)=>{
+    const peak=peaks[i];
+    if(peak){
+      v.o.frequency.setTargetAtTime(peak.f,t,0.012);
+      v.g.gain.setTargetAtTime(Math.pow(peak.x,1.35)*0.22,t,0.012);
+    } else {
+      v.g.gain.setTargetAtTime(0,t,0.012);
+    }
+  });
 }
-window._rn = { get L(){ return L; } };      // debugging hook
+window._rn = { get L(){ return L; } };
 $("bListen").onclick = () => L ? listenStop() : listenStart();
-// ON by default. Browsers keep audio muted until the visitor touches the page once, so resume on the first click/key/tap.
 listenStart();
 ["pointerdown","keydown","touchstart"].forEach(ev => document.addEventListener(ev, () => { if(ac && ac.state!=="running") ac.resume(); }, {passive:true}));
 $("lvol").oninput = () => { if(L) L.master.gain.value=((+$("lvol").value)/100)**2*0.6; };
 
 /* ---------- demo mode (?demo=1, no Firebase) ---------- */
 function startDemo(){
-  const N=NLOG; META={fmin:0.01,fmax:20947,linMax:8000,fps:12,source:"demo signal"}; $("src").textContent=META.source;
+  const N=NLOG; META={fmin:10,fmax:20947,linMax:8000,fps:12,source:"demo signal",active:0.12}; $("src").textContent=META.source;
   $("viewers").textContent="3"; buildAxes(); buildRuler(); everConnected=true; META.started=Date.now();
   let t=0;
   setInterval(()=>{
@@ -420,7 +467,7 @@ function startDemo(){
     const comps=[[700+500*Math.sin(t*.8),170]];
     const f0=130+30*Math.sin(t*2.5), gate=Math.sin(t*.7)>0.1;
     if(gate) for(let k=1;k<=12;k++) comps.push([f0*k,160/Math.sqrt(k)]);
-    if(t%40>6 && t%40<16) comps.push([0.04,175]);        // infrasound burst -> low end auto-extends
+    if(t%40>6 && t%40<16) comps.push([14,175]);          // very low burst (just above the 10 Hz minimum)
     if(t%32>20 && t%32<26) comps.push([15000,170]);      // ultrasonic-ish burst -> top end auto-extends
     const val=(f,minw)=>{ let v=45+Math.random()*12; for(const [fc,a] of comps){ const w=Math.max(minw,0.04*fc+0.05); v=Math.max(v,a*Math.exp(-(((f-fc)/w)**2))); } return v; };
     const log=new Uint8Array(N), lin=new Uint8Array(LINN);
@@ -440,6 +487,20 @@ async function startFirebase(){
   }catch(e){ console.error(e); $("src").textContent="no Firebase"; return; }
   const {ref,onValue,push,set,onDisconnect,query,limitToLast,serverTimestamp} = D;
 
+  // Lightweight read round-trip probe; no database writes or growing telemetry nodes.
+  const latencyEl=$("latency");
+  async function probeLatency(){
+    const started=performance.now();
+    try{
+      const r=await fetch(firebaseConfig.databaseURL+"/radio/meta.json",{cache:"no-store"});
+      if(!r.ok) throw new Error("HTTP "+r.status);
+      await r.json();
+      const ms=Math.round(performance.now()-started);
+      latencyEl.textContent=ms+" ms";
+      latencyEl.className=ms<180?"g":ms<450?"y":"r";
+    }catch(e){ latencyEl.textContent="DEGRADED"; latencyEl.className="r"; }
+  }
+  probeLatency(); setInterval(probeLatency,15000);
   onValue(ref(db,".info/serverTimeOffset"), s => { offset = s.val() || 0; });
   // every open page (GitHub tab, local file, any device) gets its own presence entry
   const me = push(ref(db,"radio/viewers"));
@@ -465,11 +526,176 @@ async function startFirebase(){
     const fresh = v.t !== lastT; lastT = v.t;
     if(fresh && (Date.now()+offset-v.t) < OFFLINE_AFTER_MS) onFrame(frameFromDb(v));
   });
-  onValue(query(ref(db,"radio/events"), limitToLast(40)), s => {
+  onValue(query(ref(db,"radio/events"), limitToLast(30)), s => {
     const arr=[]; s.forEach(c => { arr.push(c.val()); });
     arr.reverse(); renderEvents(arr.filter(e=>e&&e.t));
   });
 }
+
+/* ============================ LOGS ============================
+   The pusher saves the SPECTROGRAM (not sound) of every second that had audio, at radio/logs/YYYY/MM/DD/HH/mm/ss (ET):
+   {t, l: loudness 0-1, q: "52,61,58,40" loudness % of the 4 quarter-seconds, s: base64 of 4 columns x 128 log bands
+   x 4 bits, h: encoded group}. This popup lists what exists (year > month > day > hour > minute), draws the minute
+   as a spectrogram with a green/yellow/red loudness bar above it, and you drag the line along it. */
+let logsOpen = false, tempL = false;
+const SPB = 128;                                      // stored bands per column (= NLOG/4, same as pusher.py)
+const LOGS_BASE = firebaseConfig.databaseURL.replace(/\/$/,"") + "/radio/logs";
+const demoTree = {};
+const ETP = new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",hourCycle:"h23",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"});
+function etParts(ms){ const o={}; for(const p of ETP.formatToParts(new Date(ms))) o[p.type]=p.value; return [o.year,o.month,o.day,o.hour,o.minute,o.second].map(v=>v==="24"?"00":v); }
+function reduceBands(log){ const o=new Uint8Array(SPB); for(let j=0;j<SPB;j++){ let m=0; for(let k=0;k<4;k++){ const v=log[j*4+k]; if(v>m) m=v; } o[j]=m; } return o; }
+function packSpec(acc){                               // 4 snapshots -> base64 (same format as pusher.py pack_spec)
+  const b=new Uint8Array(4*SPB/2), q=v=>Math.round(clamp((v-40)/180,0,1)*15);
+  for(let sl=0;sl<4;sl++){ const a=acc[sl]; if(!a) continue; for(let j=0;j<SPB/2;j++) b[sl*SPB/2+j]=(q(a[2*j])<<4)|q(a[2*j+1]); }
+  let str=""; for(const x of b) str+=String.fromCharCode(x); return btoa(str);
+}
+function unpackSpec(str){                             // -> 4 x Uint8Array(128) of raw levels 40..220, or null
+  if(!str) return null; let bin; try{ bin=atob(str); }catch(_){ return null; }
+  if(bin.length<4*SPB/2) return null;
+  const out=[]; for(let sl=0;sl<4;sl++){ const a=new Uint8Array(SPB);
+    for(let j=0;j<SPB/2;j++){ const c=bin.charCodeAt(sl*SPB/2+j); a[2*j]=40+(c>>4)*12; a[2*j+1]=40+(c&15)*12; } out.push(a); }
+  return out;
+}
+// demo mode (no Firebase): record the fake signal into an in-memory tree so the popup can be tried out
+let dCur=0, dAcc=[null,null,null,null], dLv=[0,0,0,0], dMax=0, dLast=null;
+function demoRecord(fr){
+  const now=Date.now(), sec=Math.floor(now/1000);
+  if(sec!==dCur){
+    if(dCur && dMax>=ACT() && dLast){
+      let n=demoTree; const p=etParts(dCur*1000);
+      for(let i=0;i<5;i++) n=(n[p[i]]=n[p[i]]||{});
+      n[p[5]]={t:dCur*1000,l:+dMax.toFixed(3),q:dLv.map(v=>Math.round(v*100)).join(","),s:packSpec(dAcc),h:cipherGroup(dLast.log,dLast.level)};
+    }
+    dCur=sec; dAcc=[null,null,null,null]; dLv=[0,0,0,0]; dMax=0;
+  }
+  const slot=Math.min(3,Math.floor((now/1000-sec)*4)), rb=reduceBands(fr.log);
+  if(dAcc[slot]) for(let i=0;i<SPB;i++){ if(rb[i]>dAcc[slot][i]) dAcc[slot][i]=rb[i]; } else dAcc[slot]=rb;
+  dLv[slot]=Math.max(dLv[slot],fr.level); dMax=Math.max(dMax,fr.level); dLast=fr;
+}
+async function logKeys(path){
+  if(DEMO){ let n=demoTree; for(const k of path) n=n&&n[k]; return n?Object.keys(n).filter(k=>/^\d+$/.test(k)).sort():[]; }
+  const r=await fetch(LOGS_BASE+(path.length?"/"+path.join("/"):"")+".json?shallow=true");
+  if(!r.ok) throw new Error("HTTP "+r.status);
+  const j=await r.json(); return j?Object.keys(j).filter(k=>/^\d+$/.test(k)).sort():[];
+}
+async function minuteStats(hourPath){
+  if(DEMO) return {};
+  const url=LOGS_BASE.replace(/\/logs$/,"/minuteStats")+"/"+hourPath.join("/")+".json";
+  const r=await fetch(url); if(!r.ok) return {};
+  return (await r.json())||{};
+}
+async function logMinute(path){
+  if(DEMO){ let n=demoTree; for(const k of path) n=n&&n[k]; return n||{}; }
+  const r=await fetch(LOGS_BASE+"/"+path.join("/")+".json");
+  if(!r.ok) throw new Error("HTTP "+r.status);
+  return (await r.json())||{};
+}
+const COLS=["cYear","cMonth","cDay","cHour","cMin"], MON=["JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"];
+const colLabel=[k=>k, k=>MON[+k-1]||k, k=>String(+k), k=>k+"h", k=>":"+k];
+const IND={g:"#00aa00",y:"#cccc00",r:"#ee3333"};
+let lastFire=0, sel=[], recs=[], pos=0, playing=false, ptr=false, keyUntil=0, tickT=0, logsReq=0;
+const isDrag = () => ptr || performance.now()<keyUntil;
+async function loadLevel(i){
+  const req=++logsReq, box=$(COLS[i]); box.textContent="...";
+  for(let j=i+1;j<5;j++) $(COLS[j]).innerHTML="";
+  try{
+    const keys=await logKeys(sel.slice(0,i)); if(req!==logsReq) return;
+    const stats=i===4?await minuteStats(sel.slice(0,4)):{}; if(req!==logsReq) return;
+    box.innerHTML="";
+    if(!keys.length){ box.textContent= i===0 ? "no logs yet" : "-"; return; }
+    $("logsMsg").textContent="";
+    for(const k of keys){
+      const b=document.createElement("button"); b.textContent=colLabel[i](k); if(sel[i]===k) b.className="on";
+      if(i===4 && stats[k]){
+        const loud=clamp(Number(stats[k].max)||0,0,1), red=Math.round(255*loud), green=Math.round(210*(1-loud));
+        b.style.backgroundColor="rgb("+red+","+green+",0)"; b.style.color="#000"; b.style.borderColor="#777";
+        b.title="Peak loudness: "+Math.round(loud*100)+"% | average: "+Math.round((Number(stats[k].avg)||0)*100)+"%";
+      }
+      b.onclick=()=>{ sel=sel.slice(0,i); sel[i]=k; [...box.children].forEach(c=>c.className=""); b.className="on";
+        if(i<4){ $("player").style.display="none"; stopPlay(); loadLevel(i+1); } else loadMinute(); };
+      box.appendChild(b);
+    }
+  }catch(e){ if(req!==logsReq) return; box.textContent=""; $("logsMsg").textContent="cannot read logs ("+e.message+"). Re-publish database.rules.json in Firebase."; }
+}
+function renderMinute(){                              // spectrogram + loudness bar for the loaded minute
+  const lo=+$("floor").value, sc=255/Math.max(5,+$("ceil").value-lo), COLN=240;
+  const oc=document.createElement("canvas"); oc.width=COLN; oc.height=SPB;
+  const ox=oc.getContext("2d"), img=ox.createImageData(COLN,SPB), d=img.data;
+  for(let c=0;c<COLN;c++){ const r=recs[c>>2], sp=r&&r._sp?r._sp[c&3]:null;
+    for(let y=0;y<SPB;y++){ let v=0; if(sp){ v=(sp[SPB-1-y]-lo)*sc; v=v<0?0:v>255?255:v|0; v*=3; }
+      const o=(y*COLN+c)*4; d[o]=LUT[v]; d[o+1]=LUT[v+1]; d[o+2]=LUT[v+2]; d[o+3]=255; } }
+  ox.putImageData(img,0,0);
+  const sc2=$("specC"), g=sc2.getContext("2d"), SW=sc2.width, SH=sc2.height;
+  g.fillStyle="#000"; g.fillRect(0,0,SW,SH); g.imageSmoothingEnabled=true; g.imageSmoothingQuality="high"; g.drawImage(oc,0,0,SW,SH);
+  g.font="14px monospace"; g.lineWidth=1; g.setLineDash([2,4]);
+  for(const f of [100,1000,10000]){ if(f>=META.fmax) continue;
+    const y=Math.round(SH*(1-Math.log(f/META.fmin)/Math.log(META.fmax/META.fmin)))+0.5;
+    g.strokeStyle="#707070"; g.beginPath(); g.moveTo(0,y); g.lineTo(SW,y); g.stroke(); g.fillStyle="#e0e0e0"; g.fillText(fmt(f),4,y-3); }
+  g.setLineDash([]);
+  const ic=$("indC"), gi=ic.getContext("2d"), cw=ic.width/COLN;       // loudness indicator above the spectrogram
+  gi.fillStyle="#1a1a1a"; gi.fillRect(0,0,ic.width,ic.height);
+  for(let c=0;c<COLN;c++){ const r=recs[c>>2]; if(!r) continue;
+    const pct=(r._q&&r._q[c&3]!==undefined)?r._q[c&3]/100:(+r.l||0);
+    gi.fillStyle=IND[lvCls(pct)]; gi.fillRect(Math.floor(c*cw),0,Math.ceil(cw),ic.height); }
+}
+async function loadMinute(){
+  const req=++logsReq; stopPlay(); $("logsMsg").textContent="loading...";
+  let data; try{ data=await logMinute(sel); }catch(e){ $("logsMsg").textContent="cannot read logs ("+e.message+")"; return; }
+  if(req!==logsReq) return;
+  recs=new Array(60).fill(null);
+  for(const [k,v] of Object.entries(data)){ if(!/^\d+$/.test(k)) continue; const s=parseInt(k,10); if(v && s>=0 && s<60){
+    v._sp=unpackSpec(v.s); v._q=(v.q||"").split(",").map(x=>x===""?NaN:+x/1).map(x=>isNaN(x)?undefined:x); recs[s]=v; } }
+  renderMinute();
+  const first=recs.findIndex(r=>r); pos=Math.max(0,first); $("scrub").value=Math.round(pos*40);
+  $("plTitle").textContent=sel[0]+"-"+sel[1]+"-"+sel[2]+"  "+sel[3]+":"+sel[4]+" ET   ("+recs.filter(r=>r).length+" s with audio)";
+  $("player").style.display="block"; $("logsMsg").textContent=first<0?"nothing saved in this minute":""; syncPlayBtn(); tickT=performance.now();
+}
+function specPeaks(a){                                // saved 128 bands -> the same peak finder the live notes use
+  const full=new Uint8Array(NLOG);
+  for(let i=0;i<NLOG;i++){ const x=clamp((i-1.5)/4,0,SPB-1), j=Math.floor(x), f=x-j, b=a[Math.min(SPB-1,j+1)]; full[i]=a[j]+(b-a[j])*f; }
+  const lo=+$("floor").value; return findPeaks(full,lo,Math.max(lo+5,+$("ceil").value));
+}
+function snapAt(p){
+  const s=Math.floor(p), r=recs[s]; if(!r) return null;
+  const slot=Math.min(3,Math.floor((p-s)*4));
+  return {rec:r, slot, peaks:r._sp?specPeaks(r._sp[slot]):[]};
+}
+function syncPlayBtn(){ $("plPlay").textContent=playing?"PAUSE":"PLAY"; $("plPlay").classList.toggle("on",playing); }
+function stopPlay(){ playing=false; ptr=false; syncPlayBtn(); }
+function ensureAudio(){ if(!L){ listenStart(); tempL=true; } else audio(); }
+$("plPlay").onclick=()=>{
+  if(playing){ playing=false; syncPlayBtn(); return; }
+  ensureAudio(); if(pos>=59.9){ pos=0; $("scrub").value=0; } playing=true; tickT=performance.now(); syncPlayBtn();
+};
+const scrub=$("scrub");
+scrub.addEventListener("pointerdown",()=>{ ptr=true; });
+["pointerup","pointercancel","blur"].forEach(ev=>scrub.addEventListener(ev,()=>{ ptr=false; }));
+scrub.addEventListener("input",()=>{ pos=scrub.value/40; keyUntil=performance.now()+400; ensureAudio(); });
+function paintInfo(sn){
+  const s=Math.floor(pos), f=Math.floor((pos-s)*10);
+  $("plTime").textContent=sel[3]+":"+sel[4]+":"+pad(s)+"."+f;
+  if(!sn){ $("plLvl").textContent="nothing"; $("plLvl").className="dim"; $("plEnc").textContent="-----"; return; }
+  const l=(sn.rec._q&&sn.rec._q[sn.slot]!==undefined)?sn.rec._q[sn.slot]/100:(+sn.rec.l||0);
+  $("plLvl").textContent=bar8(l)+" "+lvTag(l); $("plLvl").className=lvCls(l); $("plEnc").textContent=sn.rec.h||"-----";
+}
+setInterval(()=>{
+  if(!logsOpen || $("player").style.display==="none" || !recs.length) return;
+  const now=performance.now(), dt=Math.min(0.25,(now-tickT)/1000); tickT=now;
+  if(playing && !isDrag()){ pos+=dt; if(pos>=60){ pos=59.999; playing=false; syncPlayBtn(); } scrub.value=Math.round(pos*40); }
+  const sn=snapAt(pos);
+  if(L && sn && (playing||isDrag()) && now-lastFire>=NOTE_MS){ lastFire=now; const nt=noteFor(sn.peaks,sn.rec.h||"0",Math.floor(pos*20)); if(nt) playBlips([nt]); }
+  paintInfo(sn);
+},25);
+function openLogs(){
+  logsOpen=true; sel=[]; recs=[]; $("player").style.display="none"; $("logsMsg").textContent=""; $("logsModal").style.display="flex"; loadLevel(0);
+}
+function closeLogs(){
+  logsOpen=false; playing=false; ptr=false; logsReq++; $("logsModal").style.display="none";
+  if(tempL){ listenStop(); tempL=false; }
+}
+$("bLogs").onclick=openLogs; $("logsX").onclick=closeLogs;
+$("logsModal").addEventListener("pointerdown",e=>{ if(e.target===$("logsModal")) closeLogs(); });
+document.addEventListener("keydown",e=>{ if(e.key==="Escape" && logsOpen) closeLogs(); });
 
 sizeCanvas(); buildAxes(); buildRuler(); draw(); updateState();
 new ResizeObserver(sizeCanvas).observe($("wrap"));
