@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RadioNetwork - Live Spectrum Monitor</title>
+<link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing:border-box; }
+  html { background:#000; }
+  body { background:#000; color:#c8c8c8; font-family:'VT323','Courier New',monospace; font-size:18px; line-height:1.15;
+         margin:0; padding:8px; height:100vh; height:100dvh; display:flex; flex-direction:column; gap:8px; overflow:hidden; }
+  table { border-collapse:collapse; width:100%; }
+  td, th { padding:1px 8px; vertical-align:top; text-align:left; }
+  .box { border:2px solid #c8c8c8; }
+  .bar td { background:#0000aa; color:#fff; white-space:nowrap; padding:3px 10px; }
+  .hd { background:#c8c8c8; color:#000; padding:0 8px; }
+  .dim { color:#808080; } .y { color:#ffff55; } .c { color:#55ffff; } .g { color:#55ff55; } .r { color:#ff5555; }
+  #st { text-align:center; font-weight:bold; min-width:150px; }
+  #st.on { background:#00aa00; } #st.off { background:#aa0000; } #st.wait { background:#aa5500; }
+  #main { flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1fr) 340px; gap:8px; }
+  #left { display:flex; flex-direction:column; min-height:0; }
+  #ctl { padding:2px 8px; }
+  #wrap { flex:1; min-height:0; position:relative; margin:0 8px; border:2px solid #808080; background:#000; }
+  #spec { position:absolute; inset:0; width:100%; height:100%; }
+  .off #spec { opacity:.25; }
+  .ax { position:absolute; left:0; right:0; height:0; border-top:1px dotted #707070; pointer-events:none; }
+  .ax span { position:absolute; left:3px; top:-12px; font-size:16px; color:#e0e0e0; background:#000; padding:0 3px; }
+  .ax.top span { top:2px; } .ax.ext { border-top-color:#ffff55; } .ax.ext span { color:#ffff55; }
+  #ovl { position:absolute; inset:0; display:none; align-items:center; justify-content:center; text-align:center;
+         font-size:34px; color:#fff; pointer-events:none; }
+  #ovl span { background:#aa0000; padding:4px 20px; border:2px solid #fff; }
+  #ruler { display:flex; justify-content:space-between; font-size:15px; color:#808080; padding:0 8px 2px; }
+  #right { display:flex; flex-direction:column; gap:8px; min-height:0; }
+  #right .box { flex:none; }
+  #right .grow { flex:1; min-height:0; overflow:hidden; }
+  pre { margin:0; font-family:inherit; font-size:inherit; white-space:pre-wrap; }
+  #ev div { font-size:16px; white-space:nowrap; overflow:hidden; text-overflow:clip; padding:0 8px; }
+  input, select, button { font-family:inherit; font-size:17px; background:#000; color:#c8c8c8; border:1px solid #c8c8c8; }
+  button { padding:0 8px; cursor:pointer; } button:hover, button.on { background:#c8c8c8; color:#000; }
+  input[type=range] { width:80px; vertical-align:middle; }
+  input[type=radio] { vertical-align:middle; }
+  @media (max-width:820px) {
+    body { height:auto; overflow:auto; }
+    #main { grid-template-columns:1fr; }
+    #wrap { flex:none; height:55vh; }
+    #right .grow { min-height:160px; }
+    #ctl { white-space:normal; }
+  }
+</style>
+</head>
+<body>
+
+<table class="box bar"><tr>
+  <td><b>RadioNetwork</b> - Live Spectrum Monitor</td>
+  <td id="st" class="wait">CONNECTING</td>
+  <td>Viewers: <span class="y" id="viewers">-</span></td>
+  <td>Up: <span class="y" id="up">-</span></td>
+  <td>Src: <span id="src">-</span></td>
+  <td>Last: <span id="last">-</span></td>
+  <td style="text-align:right;width:100%" id="clock">--:--:-- ET</td>
+</tr></table>
+
+<div id="main">
+  <section class="box" id="left">
+    <div class="hd">SPECTROGRAM</div>
+    <div id="ctl">
+      Scale:
+      <label><input type="radio" name="scale" value="log" checked>LOG</label>
+      <label><input type="radio" name="scale" value="lin">LINEAR</label>
+      &nbsp;Y=Hz &nbsp;
+      <select id="pal">
+        <option value="inferno">Inferno</option><option value="mono">Mono (B&amp;W)</option>
+      </select>
+      &nbsp;Floor<input type="range" id="floor" min="0" max="200" value="55">
+      Ceil<input type="range" id="ceil" min="60" max="255" value="215">
+      &nbsp;<button id="bListen">LISTEN: OFF</button><input type="range" id="lvol" min="0" max="100" value="60" title="volume">
+    </div>
+    <div id="wrap"><canvas id="spec"></canvas><div id="axes"></div><div id="ovl"><span id="ovlText">RadioNetwork is Offline</span></div></div>
+    <div id="ruler"></div>
+  </section>
+
+  <aside id="right">
+    <section class="box">
+      <div class="hd">SIGNAL</div>
+      <table>
+        <tr><td class="dim">Peak</td><td id="peak">-</td></tr>
+        <tr><td class="dim">Level</td><td><pre id="lvl">-</pre></td></tr>
+        <tr><td class="dim">Mic</td><td><pre id="mlvl">-</pre></td></tr>
+        <tr><td class="dim">System</td><td><pre id="slvl">-</pre></td></tr>
+        <tr><td class="dim">Class</td><td id="kind">-</td></tr>
+        <tr><td class="dim">Voice</td><td id="voice">-</td></tr>
+      </table>
+    </section>
+    <section class="box">
+      <div class="hd">RE-ENCODED STREAM</div>
+      <pre id="cipher" class="g" style="padding:1px 8px;min-height:3.45em">NO CARRIER</pre>
+    </section>
+    <section class="box grow">
+      <div class="hd">TIMELINE (ET)</div>
+      <div id="ev"><div class="dim">no events yet</div></div>
+    </section>
+  </aside>
+</div>
+
+<script type="module">
+/* ============================ CONFIG ============================ */
+const SDK = "13.4.0";
+const firebaseConfig = {
+  apiKey: "AIzaSyBzwsq-G9v1Wx9AGPmIdKr5w0G-Ux96xLQ",
+  authDomain: "radio-dc3e7.firebaseapp.com",
+  databaseURL: "https://radio-dc3e7-default-rtdb.firebaseio.com",
+  projectId: "radio-dc3e7",
+  storageBucket: "radio-dc3e7.firebasestorage.app",
+  messagingSenderId: "358785784806",
+  appId: "1:358785784806:web:df2535ceefc3c33412d427"
+};
+const OFFLINE_AFTER_MS = 8000;
+const VIEWER_BEAT_MS = 20000, VIEWER_FRESH_MS = 180000;   // each open tab/file re-announces itself every 20 s
+const LOG_DEFAULT_MIN = 0.1, LOG_DEFAULT_MAX = 10000;   // log view starts here...
+const EXPAND_THRESHOLD = 120;                           // ...and grows if a band outside it exceeds this (0-255)
+const EXPAND_HOLD_MS = 10000;                           // ...and shrinks back after this long without signal
+/* ================================================================ */
+
+const $ = id => document.getElementById(id);
+const clamp = (v,a,b) => Math.min(b, Math.max(a, v));
+const DEMO = new URLSearchParams(location.search).has("demo");
+const LINN = 256, NLOG = 512;               // must match BANDS_LIN / BANDS_LOG in pusher.py
+let META = {fmin:0.01, fmax:20947, linMax:8000, fps:12, source:"-"};
+let F = {level:0, peak:0, f0:0, cent:0, ml:-1, sl:-1, log:new Uint8Array(NLOG), lin:new Uint8Array(LINN)};
+let lastT = 0, offset = 0, everConnected = false, t0 = Date.now(), online = false, hadFrame = false;
+let view = {min:LOG_DEFAULT_MIN, max:LOG_DEFAULT_MAX}, holdUp = 0, holdLo = 0;
+
+/* ---------- palettes ---------- */
+const STOPS = {
+  inferno:[[0,0,4],[22,11,57],[66,10,104],[106,23,110],[147,38,103],[188,55,84],[221,81,58],[243,120,25],[252,165,10],[246,215,70],[252,255,164]],
+  mono:[[0,0,0],[60,60,60],[150,150,150],[255,255,255]]
+};
+const LUT = new Uint8ClampedArray(768);
+function buildLUT(n){ const s=STOPS[n];
+  for(let i=0;i<256;i++){ const x=i/255*(s.length-1), k=Math.min(s.length-2,Math.floor(x)), f=x-k;
+    for(let c=0;c<3;c++) LUT[i*3+c]=s[k][c]+(s[k+1][c]-s[k][c])*f; } }
+buildLUT("inferno");
+$("pal").onchange = e => { buildLUT(e.target.value); draw(); };
+
+/* ---------- view range + row mapping ---------- */
+const scaleMode = () => document.querySelector("input[name=scale]:checked").value;
+const baseMax = () => Math.min(LOG_DEFAULT_MAX, META.fmax);
+function logIdx(f, N){ return (Math.log(f/META.fmin)/Math.log(META.fmax/META.fmin))*(N-1); }
+let rowI = new Int32Array(1), rowF = new Float32Array(1);
+function buildRowMap(N){
+  const lin = scaleMode()==="lin", top = (lin?LINN:N)-1;
+  if(rowI.length!==H){ rowI=new Int32Array(H); rowF=new Float32Array(H); }
+  for(let y=0;y<H;y++){
+    const fr = 1 - y/(H-1);
+    let idx = lin ? fr*(LINN-1) : logIdx(view.min*Math.pow(view.max/view.min, fr), N);
+    idx = clamp(idx, 0, top);
+    const i = Math.min(top-1, Math.floor(idx));
+    rowI[y]=i; rowF[y]=idx-i;
+  }
+}
+function updateView(log){
+  const N=log.length, now=performance.now();
+  const hiIdx=Math.ceil(logIdx(baseMax(),N)), loIdx=Math.floor(logIdx(LOG_DEFAULT_MIN,N));
+  for(let i=hiIdx+1;i<N;i++)  if(log[i]>EXPAND_THRESHOLD){ holdUp=now+EXPAND_HOLD_MS; break; }
+  for(let i=0;i<loIdx;i++)    if(log[i]>EXPAND_THRESHOLD){ holdLo=now+EXPAND_HOLD_MS; break; }
+  const wantMax = now<holdUp ? META.fmax : baseMax();
+  const wantMin = now<holdLo ? META.fmin : LOG_DEFAULT_MIN;
+  if(wantMax!==view.max || wantMin!==view.min){ view.max=wantMax; view.min=wantMin; buildAxes(); dirty=true; }
+}
+
+/* ---------- spectrogram ---------- */
+const cv = $("spec"), cx = cv.getContext("2d");
+let W = 1280, H = 720, K = 3, hist = [], dirty = true;       // canvas is true HD: min 1280x720, up to 2560x1440
+function sizeCanvas(){
+  const r = $("wrap").getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  const nw = clamp(Math.max(1280, Math.round(r.width*dpr)), 1280, 2560), nh = clamp(Math.max(720, Math.round(r.height*dpr)), 720, 1440);
+  if(nw===W && nh===H && cv.width===W) return;
+  W=nw; H=nh; cv.width=W; cv.height=H; K=Math.max(1,Math.round(W/(40*META.fps))); dirty=true; buildRuler(); draw();
+}
+function columns(cols, x0, w){            // render history columns into an ImageData and put it on the canvas
+  const m = scaleMode(), lo = +$("floor").value, sc = 255/Math.max(5, +$("ceil").value-lo);
+  const out = cx.createImageData(w, H), d = out.data, N = F.log.length;
+  for(let x=0;x<w;x++){
+    const col = cols[x] ? cols[x][m] : null;
+    for(let y=0;y<H;y++){
+      const o=(y*w+x)*4; let v=0;
+      if(col){ const i=rowI[y], f=rowF[y], a=col[i]; v=a+(col[i+1]-a)*f; v=(v-lo)*sc; v = v<0?0:v>255?255:v|0; v*=3; }
+      d[o]=LUT[v]; d[o+1]=LUT[v+1]; d[o+2]=LUT[v+2]; d[o+3]=255;
+    }
+  }
+  cx.putImageData(out, x0, 0);
+}
+function draw(){                           // full redraw (settings / view changed)
+  buildRowMap(F.log.length); dirty=false;
+  const cols = new Array(W).fill(null), off = W - hist.length;
+  for(let i=0;i<hist.length;i++) cols[off+i]=hist[i];
+  columns(cols, 0, W);
+}
+function pushFrame(prev, fr){              // K sub-columns, blended between the previous and the new frame (smooth scroll)
+  const added=[];
+  for(let j=1;j<=K;j++){
+    const t=j/K, log=new Uint8Array(fr.log.length), lin=new Uint8Array(fr.lin.length);
+    for(let i=0;i<log.length;i++) log[i]=prev.log.length===log.length ? prev.log[i]+(fr.log[i]-prev.log[i])*t : fr.log[i];
+    for(let i=0;i<lin.length;i++) lin[i]=prev.lin.length===lin.length ? prev.lin[i]+(fr.lin[i]-prev.lin[i])*t : fr.lin[i];
+    added.push({log,lin});
+  }
+  hist.push(...added); if(hist.length>W) hist.splice(0,hist.length-W);
+  if(dirty){ draw(); return; }
+  cx.drawImage(cv, -K, 0);
+  columns(added, W-K, K);
+}
+const fmt = f => f>=1000 ? +(f/1000).toPrecision(3)+"k" : f>=1 ? String(+f.toPrecision(3)) : String(+f.toPrecision(2));
+function buildAxes(){
+  const box=$("axes"); box.innerHTML="";
+  const add=(fr,label,cls)=>{ const d=document.createElement("div"); d.className="ax"+(cls?" "+cls:""); d.style.top=((1-fr)*100)+"%";
+    if(fr>0.93) d.classList.add("top"); const s=document.createElement("span"); s.textContent=label; d.appendChild(s); box.appendChild(d); };
+  if(scaleMode()==="lin"){
+    for(let f=1000; f<META.linMax; f+=1000) add(f/META.linMax, f/1000+"k");
+    return;
+  }
+  const span=Math.log(view.max/view.min);
+  for(let p=Math.ceil(Math.log10(view.min)-1e-9); p<=Math.floor(Math.log10(view.max)+1e-9); p++){
+    const f=Math.pow(10,p); add(Math.log(f/view.min)/span, fmt(f));
+  }
+  if(view.max > baseMax()*1.01) add(1, fmt(view.max)+" (auto)", "ext");
+  if(view.min < LOG_DEFAULT_MIN*0.99) add(0.0001, fmt(view.min)+" (auto)", "ext");
+}
+function buildRuler(){
+  const secs = Math.round(W/(K*META.fps)), r=$("ruler"); r.innerHTML="";
+  for(let i=4;i>=0;i--){ const s=document.createElement("span"); s.textContent = i? "-"+Math.round(secs*i/4)+"s" : "NOW"; r.appendChild(s); }
+}
+document.querySelectorAll("input[name=scale]").forEach(e => e.onchange = () => { buildAxes(); draw(); });
+$("floor").oninput = $("ceil").oninput = draw;
+$("wrap").ondblclick = () => document.fullscreenElement ? document.exitFullscreen() : $("wrap").requestFullscreen();
+
+/* ---------- helpers ---------- */
+const pad = n => String(n).padStart(2,"0");
+const ETF = new Intl.DateTimeFormat("en-GB",{timeZone:"America/New_York",hourCycle:"h23",hour:"2-digit",minute:"2-digit",second:"2-digit"});
+const et = ms => ETF.format(new Date(ms));
+const utc_unused = ms => { const d=new Date(ms); return pad(d.getUTCHours())+":"+pad(d.getUTCMinutes())+":"+pad(d.getUTCSeconds()); };
+setInterval(()=>{ $("clock").textContent=et(Date.now())+" ET"; },1000);
+
+/* ---------- incoming frame ---------- */
+let voiceHold = 0, lastKind = "", kindSince = 0, demoEvents = [];
+function onFrame(fr){
+  const prev = hadFrame ? F : fr; F = fr; hadFrame = true;
+  updateView(fr.log); pushFrame(prev, fr);
+  const L=fr.level, n=Math.round(L*12);
+  $("lvl").textContent = "["+"#".repeat(n)+".".repeat(12-n)+"] "+Math.round(L*100)+"%";
+  const bar=x=> x<0 ? "off" : "["+"#".repeat(Math.round(x*12))+".".repeat(12-Math.round(x*12))+"] "+Math.round(x*100)+"%";
+  $("mlvl").textContent=bar(fr.ml); $("slvl").textContent=bar(fr.sl);
+  $("peak").textContent = (L>0.04&&fr.peak>0) ? fr.peak.toFixed(1)+" Hz" : "-";
+  const N=fr.log.length, i40=Math.max(0,Math.round(logIdx(40,N)));
+  let mean=0,mx=0; for(let i=i40;i<N;i++){ mean+=fr.log[i]; if(fr.log[i]>mx) mx=fr.log[i]; } mean/=(N-i40);
+  const crest=(mx-mean)/255, now=performance.now();
+  if(fr.f0>0) voiceHold=now+400;
+  const voiced=now<voiceHold;
+  const kind = L<0.04?"silence": voiced?"voice / pitched": crest>0.5?"pure tone": crest<0.22?"noise / hiss":"music / complex";
+  $("kind").textContent=kind;
+  $("voice").innerHTML = voiced ? '<span class="g">YES f0 '+fr.f0.toFixed(0)+' Hz</span>' : "none";
+  if(DEMO && kind!==lastKind && now-kindSince>700){ lastKind=kind; kindSince=now;
+    demoEvents.push({t:Date.now(),k:kind,d:L>0.04?"peak "+Math.round(fr.peak)+" Hz":""}); renderEvents(demoEvents.slice(-40).reverse()); }
+  listenUpdate(fr);
+}
+function frameFromDb(v){
+  const bin=atob(v.s), N=bin.length-LINN, log=new Uint8Array(N), lin=new Uint8Array(LINN);
+  for(let i=0;i<N;i++) log[i]=bin.charCodeAt(i);
+  for(let i=0;i<LINN;i++) lin[i]=bin.charCodeAt(N+i);
+  return {log,lin,level:v.l,peak:v.p,f0:v.f,cent:v.c,ml:v.m===undefined?-1:v.m,sl:v.y===undefined?-1:v.y};
+}
+
+/* ---------- timeline ---------- */
+function renderEvents(list){
+  const box=$("ev"); box.innerHTML="";
+  if(!list.length){ const d=document.createElement("div"); d.className="dim"; d.textContent="no events yet"; box.appendChild(d); return; }
+  for(const e of list){
+    const d=document.createElement("div");
+    const a=document.createElement("span"); a.className="dim"; a.textContent=et(e.t)+" ";
+    const b=document.createElement("span"); b.className="c"; b.textContent=e.k+" ";
+    const c=document.createElement("span"); c.textContent=e.d||"";
+    d.append(a,b,c); box.appendChild(d);
+  }
+}
+
+/* ---------- online / offline ---------- */
+function ago(ms){ const s=Math.round(ms/1000); if(s<60) return s+"s ago"; if(s<3600) return Math.round(s/60)+"m ago"; if(s<86400) return (s/3600).toFixed(1)+"h ago"; return Math.round(s/86400)+"d ago"; }
+function updateState(){
+  const age = lastT ? (Date.now()+offset-lastT) : Infinity;
+  online = DEMO || age < OFFLINE_AFTER_MS;
+  const st=$("st"), ovl=$("ovl");
+  document.body.classList.toggle("off", !online);
+  if(online){
+    st.className="on"; st.textContent="ONLINE"; ovl.style.display="none"; $("last").textContent = DEMO ? "demo" : ago(Math.max(0,age));
+  } else if(!everConnected && Date.now()-t0 < 6000 && !DEMO){
+    st.className="wait"; st.textContent="CONNECTING"; ovl.style.display="flex"; $("ovlText").style.background="#aa5500"; $("ovlText").textContent="CONNECTING...";
+  } else {
+    st.className="off"; st.textContent="OFFLINE"; ovl.style.display="flex"; $("ovlText").style.background="#aa0000";
+    $("ovlText").textContent="RadioNetwork is Offline"; $("last").textContent = lastT ? ago(age) : "never"; $("cipher").textContent="NO CARRIER";
+  }
+  if(!online) listenMute();
+  const up = (online && META.started) ? Math.max(0, Math.floor((Date.now()+offset-META.started)/1000)) : -1;
+  $("up").textContent = up<0 ? "-" : (up>=86400 ? Math.floor(up/86400)+"d " : "")+pad(Math.floor(up%86400/3600))+":"+pad(Math.floor(up%3600/60))+":"+pad(up%60);
+  document.title = (online ? "" : "[OFFLINE] ") + "RadioNetwork - Live Spectrum Monitor";
+}
+setInterval(updateState, 500);
+
+/* ---------- re-encoded stream (visual encoding, one group per second) ---------- */
+const groups=[];
+setInterval(()=>{
+  if(!online||!hadFrame) return;
+  let h=2166136261>>>0;
+  for(let i=0;i<F.log.length;i+=16) h=Math.imul(h^F.log[i],16777619)>>>0;
+  h=Math.imul(h^Math.round(F.level*255),16777619)>>>0;
+  groups.push(String(h%100000).padStart(5,"0")); if(groups.length>12) groups.shift();
+  const lines=[]; for(let i=0;i<groups.length;i+=4) lines.push(groups.slice(i,i+4).join(" "));
+  $("cipher").textContent=lines.join("\n");
+},1000);
+
+/* ---------- listen: the spectrogram is turned into a radio-station sound ----------
+   Instead of smooth static, the live spectrum is converted into digital "transmissions":
+     - up to 3 BEEPERS follow the strongest spectral peaks (pitch moved into the 500-2700 Hz radio range,
+       quantised to 10 Hz steps, volume in hard steps, auto-released like a beacon)
+     - a BUZZER (rough 25 Hz-chopped saw) answers energy in the bass (40-300 Hz)
+     - short bit-crushed NOISE BURSTS fire on sudden spectral changes / strong highs
+   Same Floor/Ceil sliders as the spectrogram. Only spectrum numbers are published, never raw audio. */
+let ac=null; const audio=()=>{ ac=ac||new (window.AudioContext||window.webkitAudioContext)(); ac.resume(); return ac; };
+const HOLD=1.4, REST=0.6, STEPS=[0,0.35,0.65,1];
+let L=null, prevX=null, lastBurst=0;
+function mkVoice(a,type,amp,dest,freq){
+  const o=a.createOscillator(), g=a.createGain(); o.type=type; o.frequency.value=freq||440; g.gain.value=0; o.connect(g); g.connect(dest); o.start();
+  return {o,g,amp,fin:0,on:false,start:0,restUntil:0};
+}
+function vGain(v,val){ const t=L.a.currentTime; v.g.gain.cancelScheduledValues(t); v.g.gain.setValueAtTime(v.g.gain.value,t); v.g.gain.linearRampToValueAtTime(val,t+0.006); }
+function listenStart(){
+  const a=audio(), master=a.createGain(), comp=a.createDynamicsCompressor();
+  master.gain.value=((+$("lvol").value)/100)**2*0.6; master.connect(comp); comp.connect(a.destination);
+  const voices=[mkVoice(a,"sine",0.26,master), mkVoice(a,"sine",0.2,master), mkVoice(a,"square",0.07,master)];
+  // buzzer: saw -> band-pass -> 25 Hz square chop
+  const bo=a.createOscillator(); bo.type="sawtooth"; bo.frequency.value=110;
+  const bbp=a.createBiquadFilter(); bbp.type="bandpass"; bbp.frequency.value=900; bbp.Q.value=0.8;
+  const chop=a.createGain(); chop.gain.value=0.5;
+  const lfo=a.createOscillator(); lfo.type="square"; lfo.frequency.value=25; const lg=a.createGain(); lg.gain.value=0.5; lfo.connect(lg); lg.connect(chop.gain);
+  const bg=a.createGain(); bg.gain.value=0; bo.connect(bbp); bbp.connect(chop); chop.connect(bg); bg.connect(master); bo.start(); lfo.start();
+  const buzz={o:bo,g:bg,amp:0.9,fin:0,on:false,start:0,restUntil:0};
+  // noise bursts: sample-and-hold (bit-crushed) white noise
+  const nb=a.createBuffer(1,a.sampleRate,a.sampleRate), d=nb.getChannelData(0);
+  for(let i=0;i<d.length;){ const run=1+Math.floor(Math.random()*4), v=Math.random()*2-1; for(let k=0;k<run&&i<d.length;k++) d[i++]=v; }
+  const ns=a.createBufferSource(); ns.buffer=nb; ns.loop=true;
+  const nbp=a.createBiquadFilter(); nbp.type="bandpass"; nbp.frequency.value=3000; nbp.Q.value=0.7;
+  const ng=a.createGain(); ng.gain.value=0; ns.connect(nbp); nbp.connect(ng); ng.connect(master); ns.start();
+  L={a,master,comp,voices,buzz,bo,lfo,ns,nbp,ng}; prevX=null;
+  $("bListen").textContent="LISTEN: ON"; $("bListen").classList.add("on");
+}
+function listenStop(){
+  if(!L) return;
+  try{ L.voices.forEach(v=>v.o.stop()); L.bo.stop(); L.lfo.stop(); L.ns.stop(); L.master.disconnect(); L.comp.disconnect(); }catch(_){}
+  L=null; $("bListen").textContent="LISTEN: OFF"; $("bListen").classList.remove("on");
+}
+function listenMute(){
+  if(!L) return; const t=L.a.currentTime;
+  [...L.voices,L.buzz].forEach(v=>{ v.on=false; v.fin=0; v.g.gain.setTargetAtTime(0,t,0.05); });
+  L.ng.gain.setTargetAtTime(0,t,0.05);
+}
+const radioHz = f => { const p=clamp(Math.log(f/60)/Math.log(100),0,1); return Math.round(500*Math.pow(5.4,p)/10)*10; };
+const stepOf = x => x<0.18?0 : x<0.45?1 : x<0.72?2 : 3;
+function voiceUpdate(v, fin, step, outHz){          // fin = source Hz or 0
+  const now=performance.now()/1000;
+  if(!fin || !step){ v.on=false; v.fin=0; v.restUntil=0; vGain(v,0); return; }
+  if(!v.fin || Math.abs(Math.log(fin/v.fin))>0.12){ v.on=true; v.start=now; v.restUntil=0; v.fin=fin; }   // new pitch = new beep
+  if(now<v.restUntil){ vGain(v,0); return; }
+  if(!v.on){ v.on=true; v.start=now; }
+  if(now-v.start>HOLD){ v.on=false; v.restUntil=now+REST; vGain(v,0); return; }                              // beacon-style release
+  const t=L.a.currentTime; v.o.frequency.setValueAtTime(outHz,t); vGain(v,STEPS[step]*v.amp);
+}
+function listenUpdate(fr){
+  if(!L) return;
+  const a=L.a, t=a.currentTime, now=performance.now()/1000, N=fr.log.length;
+  const lo=+$("floor").value, hi=Math.max(lo+5,+$("ceil").value), sc=1/(hi-lo);
+  const X=new Float32Array(N); for(let i=0;i<N;i++) X[i]=clamp((fr.log[i]-lo)*sc,0,1);
+  const fAt=i=>META.fmin*Math.pow(META.fmax/META.fmin,i/(N-1)), idx=f=>clamp(Math.round(logIdx(f,N)),1,N-2);
+  // --- beepers: strongest peaks 60 Hz - 6 kHz
+  const found=[]; for(let i=idx(60); i<idx(6000); i++)
+    if(X[i]>0.18 && X[i]>=X[i-1] && X[i]>X[i+1]){ const dd=X[i-1]-2*X[i]+X[i+1], off=dd?clamp(0.5*(X[i-1]-X[i+1])/dd,-.5,.5):0; found.push({f:fAt(i+off),x:X[i]}); }
+  found.sort((p,q)=>q.x-p.x);
+  const free=[]; for(const p of found){ if(free.every(s=>Math.abs(Math.log(p.f/s.f))>0.15)) free.push(p); if(free.length===3) break; }
+  const asg=[null,null,null];
+  L.voices.forEach((v,k)=>{ if(!v.on||!v.fin) return; let best=-1,bd=0.15;
+    free.forEach((p,j)=>{ const dl=Math.abs(Math.log(p.f/v.fin)); if(dl<bd){ bd=dl; best=j; } });
+    if(best>=0) asg[k]=free.splice(best,1)[0]; });
+  L.voices.forEach((v,k)=>{ if(!asg[k] && free.length) asg[k]=free.shift(); });
+  L.voices.forEach((v,k)=>{ const p=asg[k]; if(p) voiceUpdate(v,p.f,stepOf(p.x),radioHz(p.f)); else voiceUpdate(v,0,0,0); });
+  // --- buzzer: bass 40-300 Hz
+  let bi=idx(40), bx=0; for(let i=idx(40); i<=idx(300); i++) if(X[i]>bx){ bx=X[i]; bi=i; }
+  const bf=fAt(bi); voiceUpdate(L.buzz, bx>0.3?bf:0, bx>0.3?stepOf(bx):0, 0);
+  if(L.buzz.fin) L.bo.frequency.setValueAtTime(clamp(bf,60,240),t);
+  // --- noise bursts: sudden rises in the spectrum or strong highs
+  let flux=0; if(prevX && prevX.length===N){ for(let i=0;i<N;i++){ const dl=X[i]-prevX[i]; if(dl>0) flux+=dl; } flux/=N; } prevX=X;
+  let xhi=0; for(let i=idx(4000); i<=idx(16000); i++) if(X[i]>xhi) xhi=X[i];
+  if((flux>0.02||xhi>0.5) && now-lastBurst>0.22 && fr.level>=0.04){
+    lastBurst=now; const len=0.05+Math.min(0.15,flux*2+xhi*0.06), gv=0.12+0.25*Math.max(xhi,Math.min(1,flux*10));
+    L.nbp.frequency.setValueAtTime(clamp(fr.cent||3000,1200,7000),t);
+    L.ng.gain.cancelScheduledValues(t); L.ng.gain.setValueAtTime(gv,t); L.ng.gain.setValueAtTime(gv,t+len); L.ng.gain.linearRampToValueAtTime(0,t+len+0.01);
+  }
+}
+window._rn = { get L(){ return L; } };      // debugging hook
+$("bListen").onclick = () => L ? listenStop() : listenStart();
+// ON by default. Browsers keep audio muted until the visitor touches the page once, so resume on the first click/key/tap.
+listenStart();
+["pointerdown","keydown","touchstart"].forEach(ev => document.addEventListener(ev, () => { if(ac && ac.state!=="running") ac.resume(); }, {passive:true}));
+$("lvol").oninput = () => { if(L) L.master.gain.value=((+$("lvol").value)/100)**2*0.6; };
+
+/* ---------- demo mode (?demo=1, no Firebase) ---------- */
+function startDemo(){
+  const N=NLOG; META={fmin:0.01,fmax:20947,linMax:8000,fps:12,source:"demo signal"}; $("src").textContent=META.source;
+  $("viewers").textContent="3"; buildAxes(); buildRuler(); everConnected=true; META.started=Date.now();
+  let t=0;
+  setInterval(()=>{
+    t+=1/12;
+    const comps=[[700+500*Math.sin(t*.8),170]];
+    const f0=130+30*Math.sin(t*2.5), gate=Math.sin(t*.7)>0.1;
+    if(gate) for(let k=1;k<=12;k++) comps.push([f0*k,160/Math.sqrt(k)]);
+    if(t%40>6 && t%40<16) comps.push([0.04,175]);        // infrasound burst -> low end auto-extends
+    if(t%32>20 && t%32<26) comps.push([15000,170]);      // ultrasonic-ish burst -> top end auto-extends
+    const val=(f,minw)=>{ let v=45+Math.random()*12; for(const [fc,a] of comps){ const w=Math.max(minw,0.04*fc+0.05); v=Math.max(v,a*Math.exp(-(((f-fc)/w)**2))); } return v; };
+    const log=new Uint8Array(N), lin=new Uint8Array(LINN);
+    for(let i=0;i<N;i++){ const f=META.fmin*Math.pow(META.fmax/META.fmin,i/(N-1)); log[i]=val(f,0); }
+    for(let i=0;i<LINN;i++) lin[i]=val(i/(LINN-1)*META.linMax,40);
+    onFrame({log,lin,ml:gate?0.7:0.4,sl:-1,level:gate?0.7:0.4,peak:gate?f0*2:comps[0][0],f0:gate?f0:0,cent:1200});
+  },1000/12);
+}
+
+/* ---------- Firebase ---------- */
+async function startFirebase(){
+  let D, db;
+  try{
+    const {initializeApp} = await import(`https://www.gstatic.com/firebasejs/${SDK}/firebase-app.js`);
+    D = await import(`https://www.gstatic.com/firebasejs/${SDK}/firebase-database.js`);
+    db = D.getDatabase(initializeApp(firebaseConfig));
+  }catch(e){ console.error(e); $("src").textContent="no Firebase"; return; }
+  const {ref,onValue,push,set,onDisconnect,query,limitToLast,serverTimestamp} = D;
+
+  onValue(ref(db,".info/serverTimeOffset"), s => { offset = s.val() || 0; });
+  // every open page (GitHub tab, local file, any device) gets its own presence entry
+  const me = push(ref(db,"radio/viewers"));
+  let connected = false, writeErr = false;
+  const beat = () => set(me, serverTimestamp()).then(()=>{ writeErr=false; }).catch(e => {
+    writeErr = true; console.error("viewer presence write failed - republish database.rules.json", e);
+    $("viewers").textContent = "rules?"; });
+  onValue(ref(db,".info/connected"), s => {
+    connected = s.val() === true;
+    everConnected = everConnected || connected;
+    if(connected){ onDisconnect(me).remove(); beat(); }
+  });
+  setInterval(()=>{ if(connected) beat(); }, VIEWER_BEAT_MS);
+  onValue(ref(db,"radio/viewers"), s => {
+    if(writeErr) return;
+    const now = Date.now()+offset; let n = 0;
+    s.forEach(c => { const v=c.val(); if(v===true || (typeof v==="number" && now-v < VIEWER_FRESH_MS)) n++; });
+    $("viewers").textContent = n;
+  }, e => { console.error("viewer count read failed", e); $("viewers").textContent = "no access"; });
+  onValue(ref(db,"radio/meta"), s => { const v=s.val(); if(!v) return; META=Object.assign(META,v); $("src").textContent=v.source||"-"; buildAxes(); buildRuler(); });
+  onValue(ref(db,"radio/frame"), s => {
+    const v=s.val(); if(!v||!v.s||!v.t) return;
+    const fresh = v.t !== lastT; lastT = v.t;
+    if(fresh && (Date.now()+offset-v.t) < OFFLINE_AFTER_MS) onFrame(frameFromDb(v));
+  });
+  onValue(query(ref(db,"radio/events"), limitToLast(40)), s => {
+    const arr=[]; s.forEach(c => { arr.push(c.val()); });
+    arr.reverse(); renderEvents(arr.filter(e=>e&&e.t));
+  });
+}
+
+sizeCanvas(); buildAxes(); buildRuler(); draw(); updateState();
+new ResizeObserver(sizeCanvas).observe($("wrap"));
+if(DEMO) startDemo(); else startFirebase();
+</script>
+</body>
+</html>
