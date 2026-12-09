@@ -175,7 +175,7 @@ const $ = id => document.getElementById(id);
 const clamp = (v,a,b) => Math.min(b, Math.max(a, v));
 const DEMO = new URLSearchParams(location.search).has("demo");
 const LINN = 256, NLOG = 512;               // must match BANDS_LIN / BANDS_LOG in pusher.py
-let META = {fmin:10, fmax:20947, linMax:8000, fps:12, source:"-"};
+let META = {fmin:10, fmax:20947, linMax:20000, fps:12, source:"-"};
 let F = {level:0, peak:0, f0:0, cent:0, ml:-1, sl:-1, log:new Uint8Array(NLOG), lin:new Uint8Array(LINN)};
 let lastT = 0, offset = 0, everConnected = false, t0 = Date.now(), online = false, hadFrame = false;
 let view = {min:LOG_DEFAULT_MIN, max:LOG_DEFAULT_MAX}, holdUp = 0;
@@ -263,7 +263,7 @@ function buildAxes(){
   const add=(fr,label,cls)=>{ const d=document.createElement("div"); d.className="ax"+(cls?" "+cls:""); d.style.top=((1-fr)*100)+"%";
     if(fr>0.93) d.classList.add("top"); const s=document.createElement("span"); s.textContent=label; d.appendChild(s); box.appendChild(d); };
   if(scaleMode()==="lin"){
-    for(let f=1000; f<META.linMax; f+=1000) add(f/META.linMax, f/1000+"k");
+    for(let f=0; f<=META.linMax; f+=2000) add(f/META.linMax, f/1000+"k");
     return;
   }
   const span=Math.log(view.max/view.min);
