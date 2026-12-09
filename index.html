@@ -559,7 +559,12 @@ async function logMinute(path){
 }
 const COLS=["cYear","cMonth","cDay","cHour","cMin"], MON=["JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"];
 const colLabel=[k=>k, k=>MON[+k-1]||k, k=>String(+k), k=>k+"h", k=>":"+k];
-const IND={g:"#00aa00",y:"#cccc00",r:"#ee3333"};
+const LOUD_STOPS=[[0,200,70],[255,235,59],[255,152,0],[244,67,54]];
+function loudColor(level){
+  const p=clamp(level,0,1)*(LOUD_STOPS.length-1), i=Math.min(LOUD_STOPS.length-2,Math.floor(p)), t=p-i;
+  const a=LOUD_STOPS[i], b=LOUD_STOPS[i+1];
+  return "rgb("+a.map((v,k)=>Math.round(v+(b[k]-v)*t)).join(",")+")";
+}
 let sel=[], recs=[], pos=0, logsReq=0;
 async function loadLevel(i){
   const req=++logsReq, box=$(COLS[i]); box.textContent="...";
@@ -573,8 +578,8 @@ async function loadLevel(i){
     for(const k of keys){
       const b=document.createElement("button"); b.textContent=colLabel[i](k); if(sel[i]===k) b.className="on";
       if(i===4 && stats[k]){
-        const loud=clamp(Number(stats[k].max)||0,0,1), red=Math.round(255*loud), green=Math.round(210*(1-loud));
-        b.style.backgroundColor="rgb("+red+","+green+",0)"; b.style.color="#000"; b.style.borderColor="#777";
+        const loud=clamp(Number(stats[k].max)||0,0,1);
+        b.style.backgroundColor=loudColor(loud); b.style.color="#000"; b.style.borderColor="#777";
         b.title="Peak loudness: "+Math.round(loud*100)+"% | average: "+Math.round((Number(stats[k].avg)||0)*100)+"%";
       }
       b.onclick=()=>{ sel=sel.slice(0,i); sel[i]=k; [...box.children].forEach(c=>c.className=""); b.className="on";
@@ -602,7 +607,7 @@ function renderMinute(){                              // spectrogram + loudness 
   gi.fillStyle="#1a1a1a"; gi.fillRect(0,0,ic.width,ic.height);
   for(let c=0;c<COLN;c++){ const r=recs[c>>2]; if(!r) continue;
     const pct=(r._q&&r._q[c&3]!==undefined)?r._q[c&3]/100:(+r.l||0);
-    gi.fillStyle=IND[lvCls(pct)]; gi.fillRect(Math.floor(c*cw),0,Math.ceil(cw),ic.height); }
+    gi.fillStyle=loudColor(pct); gi.fillRect(Math.floor(c*cw),0,Math.ceil(cw),ic.height); }
 }
 async function loadMinute(){
   const req=++logsReq; $("logsMsg").textContent="loading...";
