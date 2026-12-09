@@ -129,7 +129,7 @@
 </div>
 
 <div class="modal" id="logsModal"><div class="box mbox">
-  <div class="hd mhd"><span>LOGS (ET) - saved spectrogram history. Pick year, month, day, hour, minute, then drag the line.</span><button id="logsX">[X]</button></div>
+  <div class="hd mhd"><span>LOGS (ET) - 30 FPS spectrogram + archived audio.</span><button id="logsX">[X]</button></div>
   <div id="pick">
     <div><div class="dim">YEAR</div><div class="lst" id="cYear"></div></div>
     <div><div class="dim">MONTH</div><div class="lst" id="cMonth"></div></div>
@@ -139,15 +139,15 @@
   </div>
   <div id="logsMsg" class="dim" style="padding:0 8px 6px"></div>
   <div id="player" style="display:none">
-    <div id="plTitle" class="y"></div>
-    <div id="strWrap"><canvas id="indC" width="960" height="16"></canvas><canvas id="specC" width="960" height="280"></canvas><input type="range" id="scrub" min="0" max="2399" value="0"></div>
+    <div id="plTitle" class="y"></div><button id="bLogSound">SOUND: OFF</button>
+    <div id="strWrap"><canvas id="indC" width="960" height="16"></canvas><canvas id="specC" width="960" height="280"></canvas><input type="range" id="scrub" min="0" max="1799" value="0"></div>
     <div id="strLbl"><span>:00</span><span>:15</span><span>:30</span><span>:45</span><span>:59</span></div>
     <div id="plInfo">
       <span><span class="dim">Time</span> <span id="plTime" class="c">--:--:--</span></span>
       <span><span class="dim">Loudness</span> <span id="plLvl">-</span></span>
       <span><span class="dim">Encoded</span> <span id="plEnc" class="g">-----</span></span>
     </div>
-    <div class="dim" style="font-size:15px;margin-top:4px">Bar above the spectrogram = loudness. Saved history contains spectrum summaries, not audio or 10 ms frequency samples, so it is view-only.</div>
+    <div class="dim" style="font-size:15px;margin-top:4px">Bar above the spectrogram = loudness. Use SOUND to play or pause the archived 8 kbps audio for the selected time.</div>
   </div>
 </div></div>
 
@@ -507,6 +507,7 @@ async function startFirebase(){
 let logsOpen = false;
 const SPB = 128;                                      // stored bands per column (= NLOG/4, same as pusher.py)
 const LOGS_BASE = firebaseConfig.databaseURL.replace(/\/$/,"") + "/radio/logs";
+const LOG_AUDIO_BASE = firebaseConfig.databaseURL.replace(/\/$/,"") + "/radio/logAudio";
 const demoTree = {};
 const ETP = new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",hourCycle:"h23",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"});
 function etParts(ms){ const o={}; for(const p of ETP.formatToParts(new Date(ms))) o[p.type]=p.value; return [o.year,o.month,o.day,o.hour,o.minute,o.second].map(v=>v==="24"?"00":v); }
@@ -516,10 +517,10 @@ function packSpec(acc){                               // 4 snapshots -> base64 (
   for(let sl=0;sl<4;sl++){ const a=acc[sl]; if(!a) continue; for(let j=0;j<SPB/2;j++) b[sl*SPB/2+j]=(q(a[2*j])<<4)|q(a[2*j+1]); }
   let str=""; for(const x of b) str+=String.fromCharCode(x); return btoa(str);
 }
-function unpackSpec(str){                             // -> 4 x Uint8Array(128) of raw levels 40..220, or null
+function unpackSpec(str, count=4){                    // -> count frames x 128 bands, 4-bit packed
   if(!str) return null; let bin; try{ bin=atob(str); }catch(_){ return null; }
-  if(bin.length<4*SPB/2) return null;
-  const out=[]; for(let sl=0;sl<4;sl++){ const a=new Uint8Array(SPB);
+  if(bin.length<count*SPB/2) return null;
+  const out=[]; for(let sl=0;sl<count;sl++){ const a=new Uint8Array(SPB);
     for(let j=0;j<SPB/2;j++){ const c=bin.charCodeAt(sl*SPB/2+j); a[2*j]=40+(c>>4)*12; a[2*j+1]=40+(c&15)*12; } out.push(a); }
   return out;
 }
@@ -588,11 +589,12 @@ async function loadLevel(i){
     }
   }catch(e){ if(req!==logsReq) return; box.textContent=""; $("logsMsg").textContent="cannot read logs ("+e.message+"). Re-publish database.rules.json in Firebase."; }
 }
-function renderMinute(){                              // spectrogram + loudness bar for the loaded minute
-  const lo=+$("floor").value, sc=255/Math.max(5,+$("ceil").value-lo), COLN=240;
+function renderMinute(){                              // 60 seconds x 30 spectrogram frames
+  const lo=+$("floor").value, sc=255/Math.max(5,+$("ceil").value-lo), COLN=1800;
   const oc=document.createElement("canvas"); oc.width=COLN; oc.height=SPB;
   const ox=oc.getContext("2d"), img=ox.createImageData(COLN,SPB), d=img.data;
-  for(let c=0;c<COLN;c++){ const r=recs[c>>2], sp=r&&r._sp?r._sp[c&3]:null;
+  for(let c=0;c<COLN;c++){ const sec=c/30|0, frame=c%30, r=recs[sec];
+    const count=r?(r.n||4):4, sp=r&&r._sp?r._sp[Math.min(count-1,Math.floor(frame*count/30))]:null;
     for(let y=0;y<SPB;y++){ let v=0; if(sp){ v=(sp[SPB-1-y]-lo)*sc; v=v<0?0:v>255?255:v|0; v*=3; }
       const o=(y*COLN+c)*4; d[o]=LUT[v]; d[o+1]=LUT[v+1]; d[o+2]=LUT[v+2]; d[o+3]=255; } }
   ox.putImageData(img,0,0);
@@ -603,10 +605,11 @@ function renderMinute(){                              // spectrogram + loudness 
     const y=Math.round(SH*(1-Math.log(f/META.fmin)/Math.log(META.fmax/META.fmin)))+0.5;
     g.strokeStyle="#707070"; g.beginPath(); g.moveTo(0,y); g.lineTo(SW,y); g.stroke(); g.fillStyle="#e0e0e0"; g.fillText(fmt(f),4,y-3); }
   g.setLineDash([]);
-  const ic=$("indC"), gi=ic.getContext("2d"), cw=ic.width/COLN;       // loudness indicator above the spectrogram
+  const ic=$("indC"), gi=ic.getContext("2d"), cw=ic.width/COLN;
   gi.fillStyle="#1a1a1a"; gi.fillRect(0,0,ic.width,ic.height);
-  for(let c=0;c<COLN;c++){ const r=recs[c>>2]; if(!r) continue;
-    const pct=(r._q&&r._q[c&3]!==undefined)?r._q[c&3]/100:(+r.l||0);
+  for(let c=0;c<COLN;c++){ const sec=c/30|0, frame=c%30, r=recs[sec]; if(!r) continue;
+    const count=r.n||4, qi=Math.min(count-1,Math.floor(frame*count/30));
+    const pct=(r._q&&r._q[qi]!==undefined)?r._q[qi]/100:(+r.l||0);
     gi.fillStyle=loudColor(pct); gi.fillRect(Math.floor(c*cw),0,Math.ceil(cw),ic.height); }
 }
 async function loadMinute(){
@@ -615,26 +618,64 @@ async function loadMinute(){
   if(req!==logsReq) return;
   recs=new Array(60).fill(null);
   for(const [k,v] of Object.entries(data)){ if(!/^\d+$/.test(k)) continue; const s=parseInt(k,10); if(v && s>=0 && s<60){
-    v._sp=unpackSpec(v.s); v._q=(v.q||"").split(",").map(x=>x===""?NaN:+x/1).map(x=>isNaN(x)?undefined:x); recs[s]=v; } }
+    v.n=Number(v.n)||4; v._sp=unpackSpec(v.s,v.n); v._q=(v.q||"").split(",").map(x=>x===""?NaN:+x/1).map(x=>isNaN(x)?undefined:x); recs[s]=v; } }
   renderMinute();
-  const first=recs.findIndex(r=>r); pos=Math.max(0,first); $("scrub").value=Math.round(pos*40);
+  setLogSound(false);
+  const first=recs.findIndex(r=>r); pos=Math.max(0,first); $("scrub").value=Math.round(pos*30);
   $("plTitle").textContent=sel[0]+"-"+sel[1]+"-"+sel[2]+"  "+sel[3]+":"+sel[4]+" ET   ("+recs.filter(r=>r).length+" s with audio)";
   $("player").style.display="block"; $("logsMsg").textContent=first<0?"nothing saved in this minute":""; paintInfo(snapAt(pos));
 }
 function snapAt(p){
   const s=Math.floor(p), r=recs[s]; if(!r) return null;
-  const slot=Math.min(3,Math.floor((p-s)*4));
+  const count=r.n||4, slot=Math.min(count-1,Math.floor((p-s)*count));
   return {rec:r, slot};
 }
 const scrub=$("scrub");
-scrub.addEventListener("input",()=>{ pos=scrub.value/40; paintInfo(snapAt(pos)); });
+scrub.addEventListener("input",()=>{ pos=scrub.value/30; paintInfo(snapAt(pos)); if(logSoundOn){ if(logSoundSource){try{logSoundSource.stop();}catch(_){} logSoundSource=null;} startLogPlayback(); } });
 function paintInfo(sn){
-  const s=Math.floor(pos), f=Math.floor((pos-s)*10);
-  $("plTime").textContent=sel[3]+":"+sel[4]+":"+pad(s)+"."+f;
+  const s=Math.floor(pos), f=Math.floor((pos-s)*1000);
+  $("plTime").textContent=sel[3]+":"+sel[4]+":"+pad(s)+"."+String(f).padStart(3,"0");
   if(!sn){ $("plLvl").textContent="nothing"; $("plLvl").className="dim"; $("plEnc").textContent="-----"; return; }
   const l=(sn.rec._q&&sn.rec._q[sn.slot]!==undefined)?sn.rec._q[sn.slot]/100:(+sn.rec.l||0);
   $("plLvl").textContent=bar8(l)+" "+lvTag(l); $("plLvl").className=lvCls(l); $("plEnc").textContent=sn.rec.h||"-----";
 }
+let logSoundOn=false, logSoundToken=0, logSoundSource=null, logAudioCtx=null, logAudioGain=null;
+function setLogSound(on){
+  logSoundOn=!!on; logSoundToken++;
+  if(logSoundSource){ try{logSoundSource.stop();}catch(_){} logSoundSource=null; }
+  $("bLogSound").textContent=logSoundOn?"SOUND: ON":"SOUND: OFF";
+  $("bLogSound").classList.toggle("on",logSoundOn);
+  if(logSoundOn) startLogPlayback();
+}
+async function startLogPlayback(){
+  const token=++logSoundToken;
+  if(!logSoundOn || !logsOpen || DEMO){ if(DEMO) $("logsMsg").textContent="Archived audio is unavailable in demo mode."; return; }
+  if(!logAudioCtx){ logAudioCtx=new (window.AudioContext||window.webkitAudioContext)(); logAudioGain=logAudioCtx.createGain(); logAudioGain.gain.value=(+$("lvol").value)/100; logAudioGain.connect(logAudioCtx.destination); }
+  try{ await logAudioCtx.resume(); }catch(_){}
+  while(logSoundOn && logsOpen && token===logSoundToken && pos<60){
+    const sec=Math.floor(pos), rec=recs[sec];
+    if(!rec){ pos=Math.min(60,sec+1); scrub.value=Math.min(1799,Math.round(pos*30)); paintInfo(snapAt(pos)); continue; }
+    const url=LOG_AUDIO_BASE+"/"+sel.join("/")+"/"+pad(sec)+".json";
+    try{
+      const response=await fetch(url); if(!response.ok) throw new Error("HTTP "+response.status);
+      const packet=await response.json(); if(!packet || !packet.s) throw new Error("No archived audio for "+pad(sec));
+      const raw=atob(packet.s), bytes=new Uint8Array(raw.length); for(let i=0;i<raw.length;i++) bytes[i]=raw.charCodeAt(i);
+      const decoded=await logAudioCtx.decodeAudioData(bytes.buffer);
+      if(!logSoundOn || token!==logSoundToken) break;
+      const source=logAudioCtx.createBufferSource(); source.buffer=decoded; source.connect(logAudioGain); logSoundSource=source;
+      source.onended=()=>{ if(logSoundSource===source) logSoundSource=null; }; source.start();
+      await new Promise(resolve=>{ source.onended=resolve; });
+      if(!logSoundOn || token!==logSoundToken) break;
+      pos=Math.min(60,sec+1); scrub.value=Math.min(1799,Math.round(pos*30)); paintInfo(snapAt(pos));
+    }catch(e){
+      if(token===logSoundToken) $("logsMsg").textContent="Audio unavailable at "+sel[3]+":"+sel[4]+":"+pad(sec)+" ("+e.message+").";
+      pos=Math.min(60,sec+1); scrub.value=Math.min(1799,Math.round(pos*30)); paintInfo(snapAt(pos));
+    }
+  }
+  if(token===logSoundToken && logSoundOn && pos>=60) setLogSound(false);
+}
+$("bLogSound").onclick=()=>setLogSound(!logSoundOn);
+$("lvol").addEventListener("input",()=>{ if(logAudioGain) logAudioGain.gain.value=(+$("lvol").value)/100; });
 setInterval(()=>{
   if(!logsOpen || $("player").style.display==="none" || !recs.length) return;
   paintInfo(snapAt(pos));
@@ -643,6 +684,7 @@ function openLogs(){
   logsOpen=true; sel=[]; recs=[]; $("player").style.display="none"; $("logsMsg").textContent=""; $("logsModal").style.display="flex"; loadLevel(0);
 }
 function closeLogs(){
+  setLogSound(false);
   logsOpen=false; logsReq++; $("logsModal").style.display="none";
 }
 $("bLogs").onclick=openLogs; $("logsX").onclick=closeLogs;
