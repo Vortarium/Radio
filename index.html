@@ -96,7 +96,7 @@
       </select>
       &nbsp;Floor<input type="range" id="floor" min="0" max="200" value="55">
       Ceil<input type="range" id="ceil" min="60" max="255" value="215">
-      &nbsp;<button id="bListen">LISTEN: OFF</button><input type="range" id="lvol" min="0" max="100" value="60" title="volume"> <button id="bLogs">LOGS</button>
+      &nbsp;<button id="bListen">AUDIO: OFF</button><input type="range" id="lvol" min="0" max="100" value="60" title="volume"> <button id="bLogs">LOGS</button>
     </div>
     <div id="wrap"><canvas id="spec"></canvas><div id="axes"></div><div id="ovl"><span id="ovlText">RadioNetwork is Offline</span></div></div>
     <div id="ruler"></div>
@@ -107,7 +107,7 @@
       <div class="hd">SIGNAL</div>
       <table>
         <tr><td class="dim">Peak</td><td id="peak">-</td></tr>
-        <tr><td class="dim">Listen Hz</td><td id="toneHz">-</td></tr>
+        <tr><td class="dim">Audio</td><td id="audioState">waiting</td></tr>
         <tr><td class="dim">Level</td><td><pre id="lvl">-</pre></td></tr>
         <tr><td class="dim">Mic</td><td><pre id="mlvl">-</pre></td></tr>
         <tr><td class="dim">System</td><td><pre id="slvl">-</pre></td></tr>
@@ -387,68 +387,40 @@ setInterval(()=>{
   $("cipher").textContent=lines.join("\n");
 },1000);
 
-/* ---------- listen: dominant raw-audio frequency, one value every 10 ms ----------
-   The pusher sends compact batches of 10 measured frequencies (100 samples/second).
-   One continuous sine oscillator follows those values. No extra tones, random notes,
-   filters, compressor, pitch jitter, or note-selection logic is applied. */
-let ac=null;
+/* ---------- live audio: original waveform encoded as 8 kbps Opus ---------- */
+let ac=null, L=null, lastAudioT=0;
 const audio=()=>{ ac=ac||new (window.AudioContext||window.webkitAudioContext)(); ac.resume(); return ac; };
-let L=null;
 function listenStart(){
-  const a=audio(), master=a.createGain(), voice=a.createGain(), osc=a.createOscillator();
-  master.gain.value=(+$('lvol').value)/100;
-  voice.gain.value=0;
-  osc.type='sine';
-  osc.frequency.value=440;
-  osc.connect(voice); voice.connect(master); master.connect(a.destination); osc.start();
-  L={a,master,voice,osc,nextTime:a.currentTime+0.04};
-  $('bListen').textContent='LISTEN: ON'; $('bListen').classList.add('on');
+  const a=audio(); const master=a.createGain(); master.gain.value=(+$('lvol').value)/100; master.connect(a.destination);
+  L={a,master,nextTime:a.currentTime+0.08,sources:new Set()};
+  $('bListen').textContent='AUDIO: ON'; $('bListen').classList.add('on');
+  $('audioState').textContent='waiting for stream';
 }
 function listenStop(){
   if(!L) return;
-  try{
-    const t=L.a.currentTime;
-    L.voice.gain.cancelScheduledValues(t);
-    L.voice.gain.setValueAtTime(0,t);
-    L.osc.stop(t+0.002);
-    L.master.disconnect();
-  }catch(_){}
-  L=null;
-  $('toneHz').textContent='-';
-  $('bListen').textContent='LISTEN: OFF'; $('bListen').classList.remove('on');
+  for(const src of L.sources){ try{src.stop();}catch(_){} }
+  L.sources.clear(); L=null;
+  $('audioState').textContent='off'; $('bListen').textContent='AUDIO: OFF'; $('bListen').classList.remove('on');
 }
-function scheduleToneBatch(packet){
-  if(!L || !packet || !Array.isArray(packet.f) || !Array.isArray(packet.a)) return;
-  const count=Math.min(packet.f.length,packet.a.length);
-  if(!count) return;
-  const step=0.01;
-  let start=Math.max(L.nextTime,L.a.currentTime+0.04);
-  if(start>L.a.currentTime+0.25){
-    const resetAt=L.a.currentTime+0.01;
-    L.osc.frequency.cancelScheduledValues(resetAt);
-    L.voice.gain.cancelScheduledValues(resetAt);
-    L.voice.gain.setValueAtTime(0,resetAt);
-    start=L.a.currentTime+0.04;
-  }
-  const maxHz=Math.max(20,Math.min(24000,L.a.sampleRate/2-10));
-  for(let i=0;i<count;i++){
-    const t=start+i*step;
-    const hz=Number(packet.f[i])||0;
-    const amplitude=Math.max(0,Math.min(1,(Number(packet.a[i])||0)/255));
-    const active=hz>0 && amplitude>0;
-    if(active) L.osc.frequency.setValueAtTime(Math.max(10,Math.min(maxHz,hz)),t);
-    const target=active?amplitude:0;
-    L.voice.gain.cancelScheduledValues(t);
-    L.voice.gain.setValueAtTime(target,t);
-  }
-  L.nextTime=start+count*step;
-  const latest=Number(packet.f[count-1])||0;
-  $('toneHz').textContent=latest>0?latest.toFixed(1)+' Hz':'-';
+async function receiveAudio(packet){
+  if(!L || !packet || !packet.s || !packet.t || packet.t===lastAudioT) return;
+  lastAudioT=packet.t;
+  if(Date.now()-Number(packet.t)>5000) return;
+  try{
+    const raw=atob(packet.s), bytes=new Uint8Array(raw.length);
+    for(let i=0;i<raw.length;i++) bytes[i]=raw.charCodeAt(i);
+    const decoded=await L.a.decodeAudioData(bytes.buffer);
+    if(!L) return;
+    const src=L.a.createBufferSource(); src.buffer=decoded; src.connect(L.master);
+    const when=Math.max(L.nextTime,L.a.currentTime+0.04);
+    src.start(when); L.nextTime=when+decoded.duration;
+    L.sources.add(src); src.onended=()=>{if(L)L.sources.delete(src);};
+    $('audioState').textContent='live · Opus 8 kbps';
+  }catch(e){ console.warn('Opus chunk decode failed:',e); $('audioState').textContent='decode error'; }
 }
 $('bListen').onclick=()=>L?listenStop():listenStart();
-['pointerdown','keydown','touchstart'].forEach(ev=>document.addEventListener(ev,()=>{if(ac&&ac.state!=='running')ac.resume();},{passive:true}));
 $('lvol').oninput=()=>{if(L)L.master.gain.value=(+$('lvol').value)/100;};
-
+['pointerdown','keydown','touchstart'].forEach(ev=>document.addEventListener(ev,()=>{if(ac&&ac.state!=='running')ac.resume();},{passive:true}));
 /* ---------- demo mode (?demo=1, no Firebase) ---------- */
 function startDemo(){
   const N=NLOG; META={fmin:10,fmax:20947,linMax:8000,fps:12,source:"demo signal",active:0.12}; $("src").textContent=META.source;
@@ -518,12 +490,8 @@ async function startFirebase(){
     const fresh = v.t !== lastT; lastT = v.t;
     if(fresh && (Date.now()+offset-v.t) < OFFLINE_AFTER_MS) onFrame(frameFromDb(v));
   });
-  let lastToneT=0;
-  onValue(ref(db,"radio/tone"), s => {
-    const v=s.val(); if(!v||!v.t||v.t===lastToneT) return;
-    lastToneT=v.t;
-    if(Date.now()-Number(v.t)>OFFLINE_AFTER_MS) return;
-    scheduleToneBatch(v);
+  onValue(ref(db,"radio/audio"), s => {
+    const v=s.val(); if(v&&v.t) receiveAudio(v);
   });
   onValue(query(ref(db,"radio/events"), limitToLast(30)), s => {
     const arr=[]; s.forEach(c => { arr.push(c.val()); });
