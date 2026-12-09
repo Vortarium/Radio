@@ -387,7 +387,7 @@ setInterval(()=>{
   $("cipher").textContent=lines.join("\n");
 },1000);
 
-/* ---------- live audio: original waveform encoded as 4 kbps Opus ---------- */
+/* ---------- live audio: original waveform encoded as 8 kbps Opus ---------- */
 let ac=null, L=null, lastAudioT=0;
 const audio=()=>{ ac=ac||new (window.AudioContext||window.webkitAudioContext)(); ac.resume(); return ac; };
 function listenStart(){
@@ -415,7 +415,7 @@ async function receiveAudio(packet){
     const when=Math.max(L.nextTime,L.a.currentTime+0.04);
     src.start(when); L.nextTime=when+decoded.duration;
     L.sources.add(src); src.onended=()=>{if(L)L.sources.delete(src);};
-    $('audioState').textContent='live · Opus 4 kbps';
+    $('audioState').textContent='live · Opus 8 kbps';
   }catch(e){ console.warn('Opus chunk decode failed:',e); $('audioState').textContent='decode error'; }
 }
 $('bListen').onclick=()=>L?listenStop():listenStart();
