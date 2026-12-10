@@ -68,6 +68,23 @@
     #right .grow { min-height:160px; }
     #ctl { white-space:normal; }
   }
+
+  #adminOpen { white-space:nowrap; }
+  #adminModal .mbox { width:min(760px,100%); }
+  #adminBody { padding:10px; display:grid; gap:10px; }
+  #adminBody .adminGrid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  #adminBody label { display:grid; gap:3px; }
+  #adminBody input, #adminBody select { width:100%; padding:4px; }
+  #adminBody .adminRow { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  #adminBody .adminNote { color:#999; font-size:15px; }
+  #adminBrowserSources { display:grid; gap:5px; }
+  .adminSource { display:flex; align-items:center; gap:8px; border:1px solid #444; padding:6px; }
+  .adminSource label { display:flex !important; align-items:center; gap:7px !important; flex:1; }
+  .adminSource input { width:auto !important; }
+  .adminSource button { flex:0 0 auto; }
+  #adminStatus { padding:5px 8px; border:1px solid #666; }
+  @media(max-width:600px){ #adminBody .adminGrid { grid-template-columns:1fr; } }
+
 </style>
 </head>
 <body>
@@ -80,7 +97,7 @@
   <td>Src: <span id="src">-</span></td>
   <td>Ping: <span id="latency" class="dim">--</span></td>
   <td>Last: <span id="last">-</span></td>
-  <td style="text-align:right;width:100%" id="clock">--:--:-- ET</td>
+  <td style="text-align:right" id="clock">--:--:-- ET</td>
 </tr></table>
 
 <div id="main">
@@ -96,7 +113,7 @@
       </select>
       &nbsp;Floor<input type="range" id="floor" min="0" max="200" value="55">
       Ceil<input type="range" id="ceil" min="60" max="255" value="215">
-      &nbsp;<button id="bListen">AUDIO: OFF</button><input type="range" id="lvol" min="0" max="100" value="60" title="volume"> <button id="bLogs">LOGS</button>
+      &nbsp;<button id="bListen">AUDIO: OFF</button><input type="range" id="lvol" min="0" max="100" value="60" title="volume"> <button id="bLogs">LOGS</button> <button id="adminOpen">ADMIN</button>
     </div>
     <div id="wrap"><canvas id="spec"></canvas><div id="axes"></div><div id="ovl"><span id="ovlText">RadioNetwork is Offline</span></div></div>
     <div id="ruler"></div>
@@ -155,6 +172,47 @@
       <span><span class="dim">Encoded</span> <span id="plEnc" class="g">-----</span></span>
     </div>
     <div class="dim" style="font-size:15px;margin-top:4px">Bar above the spectrogram = loudness. Use SOUND to play or pause the archived 8 kbps audio for the selected time.</div>
+  </div>
+</div></div>
+
+
+<div class="modal" id="adminModal"><div class="box mbox">
+  <div class="hd mhd"><span>RADIONETWORK / ADMIN CONTROL</span><button id="adminClose">[X]</button></div>
+  <div id="adminBody">
+    <div id="adminStatus" class="g">ADMIN CONTROLS READY</div>
+    <div id="adminControls">
+      <div class="adminGrid">
+        <label>MICROPHONE
+          <select id="adminMicDevice"><option value="">Loading devices...</option></select>
+        </label>
+        <label>MIC AUDIO
+          <select id="adminMicEnabled"><option value="true">ON</option><option value="false">MUTED</option></select>
+        </label>
+        <label>AI VOICE ASSISTANT
+          <select id="adminAiEnabled"><option value="true">ENABLED</option><option value="false">DISABLED</option></select>
+        </label>
+        <label>COMPUTER AUDIO
+          <select id="adminSystemMode">
+            <option value="all">WHOLE COMPUTER</option>
+            <option value="browser">SELECTED TABS / WINDOWS</option>
+            <option value="off">OFF</option>
+          </select>
+        </label>
+        <label>RADIONETWORK
+          <select id="adminOnline"><option value="true">ONLINE</option><option value="false">OFFLINE</option></select>
+        </label>
+      </div>
+      <div class="adminRow">
+        <button id="adminAddSource">+ ADD TAB / WINDOW AUDIO</button>
+        <span class="adminNote">Opens your browser's screen-sharing picker. Choose a tab or window and enable “Share tab audio” / “Share system audio” if offered.</span>
+      </div>
+      <div id="adminBrowserSources" class="adminSources"><div class="adminNote">No browser tabs or windows selected.</div></div>
+      <div class="adminRow">
+        <button id="adminApply">APPLY SETTINGS</button>
+        <span id="adminSaveState" class="adminNote">Changes are sent to the capture computer.</span>
+      </div>
+      <div class="adminNote">Selected tabs/windows are captured by the browser's native sharing picker. Keep this admin page open while capturing. Browser and operating-system permissions determine which sources offer audio.</div>
+    </div>
   </div>
 </div></div>
 
@@ -446,25 +504,39 @@ function startOfflineBuzzer(){
     const noise=a.createBufferSource(); noise.buffer=noiseBuffer; noise.loop=true;
     const noiseGain=a.createGain(); noiseGain.gain.value=0.008;
     noise.connect(noiseGain); noiseGain.connect(master); noise.start();
-    const osc1=a.createOscillator(), osc2=a.createOscillator();
-    osc1.type="sine"; osc1.frequency.value=offlineHzAt(0);
-    osc2.type="sine"; osc2.frequency.value=Math.min(500,offlineHzAt(0)*2);
+
+    // Fifteen slightly detuned square-wave voices are layered together to make
+    // a dense electrical buzz instead of the old smooth, ringing two-tone sound.
+    const voices=[];
+    const voiceCount=15;
+    for(let i=0;i<voiceCount;i++){
+      const osc=a.createOscillator(), voiceGain=a.createGain();
+      osc.type="square";
+      osc.frequency.value=offlineHzAt(0);
+      osc.detune.value=(i-(voiceCount-1)/2)*5 + (Math.random()*4-2);
+      voiceGain.gain.value=0.0032;
+      osc.connect(voiceGain); voiceGain.connect(master); osc.start();
+      voices.push({osc,gain:voiceGain,spread:(i-(voiceCount-1)/2)/7});
+    }
     const buzzGain=a.createGain(); buzzGain.gain.value=0;
-    osc1.connect(buzzGain); osc2.connect(buzzGain); buzzGain.connect(master);
-    osc1.start(); osc2.start();
-    offlineAudio={a,master,noise,osc1,osc2};
+    // The shared gate produces short, rapid beeps; all 15 voices sound together.
+    const gate=a.createGain(); gate.gain.value=0;
+    for(const v of voices) v.gain.connect(gate);
+    gate.connect(buzzGain); buzzGain.connect(master);
+    offlineAudio={a,master,noise,voices,buzzGain,gate};
     offlineNoiseGain=noiseGain; offlineBuzzGain=buzzGain;
     const schedule=()=>{
       if(!offlineAudio || online) return;
-      const now=a.currentTime, start=now+0.03;
-      buzzGain.gain.cancelScheduledValues(now);
-      buzzGain.gain.setValueAtTime(0,now);
-      for(let k=0;k<2;k++){
-        const on=start+k*4;
-        buzzGain.gain.setValueAtTime(0,on);
-        buzzGain.gain.linearRampToValueAtTime(0.045,on+0.04);
-        buzzGain.gain.setValueAtTime(0.045,on+0.94);
-        buzzGain.gain.linearRampToValueAtTime(0,on+1.0);
+      const now=a.currentTime, start=now+0.04;
+      gate.gain.cancelScheduledValues(now);
+      gate.gain.setValueAtTime(0,now);
+      // A cluster of fast beeps every four seconds gives the outage tone a buzzy cadence.
+      for(let k=0;k<8;k++){
+        const on=start+k*0.14;
+        gate.gain.setValueAtTime(0,on);
+        gate.gain.linearRampToValueAtTime(1,on+0.012);
+        gate.gain.setValueAtTime(1,on+0.085);
+        gate.gain.linearRampToValueAtTime(0,on+0.105);
       }
     };
     const updateTone=()=>{
@@ -472,20 +544,22 @@ function startOfflineBuzzer(){
       const hours=(Date.now()-offlineStartedAt)/3600000;
       const seg=Math.floor(hours*2), prog=hours*2-seg;
       const hz=clamp(offlineHzAt(seg)+(offlineHzAt(seg+1)-offlineHzAt(seg))*prog,10,500);
-      osc1.frequency.setTargetAtTime(hz,a.currentTime,2);
-      osc2.frequency.setTargetAtTime(Math.min(500,hz*2),a.currentTime,2);
+      for(const v of voices){
+        v.osc.frequency.setTargetAtTime(clamp(hz*(1+v.spread*0.12),10,500),a.currentTime,2);
+      }
     };
     updateTone();
     offlineAudio.toneTimer=setInterval(updateTone,10000);
     schedule();
-    offlineAudio.scheduleTimer=setInterval(schedule,7500);
+    offlineAudio.scheduleTimer=setInterval(schedule,4000);
   }catch(e){ console.warn("Offline buzzer audio unavailable:",e); }
 }
 function stopOfflineBuzzer(){
   if(!offlineAudio) return;
   try{
     clearInterval(offlineAudio.scheduleTimer); clearInterval(offlineAudio.toneTimer);
-    offlineAudio.noise.stop(); offlineAudio.osc1.stop(); offlineAudio.osc2.stop();
+    offlineAudio.noise.stop();
+    for(const v of offlineAudio.voices) v.osc.stop();
     offlineAudio.master.disconnect();
   }catch(_){}
   offlineAudio=null; offlineNoiseGain=null; offlineBuzzGain=null;
@@ -598,7 +672,8 @@ async function startFirebase(){
   try{
     const {initializeApp} = await import(`https://www.gstatic.com/firebasejs/${SDK}/firebase-app.js`);
     D = await import(`https://www.gstatic.com/firebasejs/${SDK}/firebase-database.js`);
-    db = D.getDatabase(initializeApp(firebaseConfig));
+    const app = initializeApp(firebaseConfig);
+    db = D.getDatabase(app);
   }catch(e){ console.error(e); $("src").textContent="no Firebase"; return; }
   const {ref,onValue,push,set,onDisconnect,query,limitToLast,serverTimestamp} = D;
 
@@ -649,6 +724,115 @@ async function startFirebase(){
     const arr=[]; s.forEach(c => { arr.push(c.val()); });
     arr.reverse(); renderEvents(arr.filter(e=>e&&e.t));
   });
+
+  // Admin controls are intentionally password-free in this private HTML file.
+  // Firebase database rules must allow writes to radio/admin/control.
+  const adminModal=$("adminModal");
+  const setAdminStatus=(message, cls="y")=>{ $("adminStatus").textContent=message; $("adminStatus").className=cls; };
+  const browserSources = new Map();
+  let browserDbReady = false;
+  const showAdmin=()=>{ adminModal.style.display="flex"; loadAdminSettings().catch(err=>setAdminStatus("LOAD FAILED: "+err.message,"r")); renderBrowserSources(); };
+  $("adminOpen").onclick=showAdmin;
+  $("adminClose").onclick=()=>adminModal.style.display="none";
+  adminModal.addEventListener("pointerdown",e=>{if(e.target===adminModal)adminModal.style.display="none";});
+  $("adminAddSource").onclick=async()=>{
+    if(!navigator.mediaDevices?.getDisplayMedia){setAdminStatus("Screen/tab audio capture is not supported in this browser.","r");return;}
+    try{
+      // The browser itself presents the privacy picker; websites cannot enumerate tabs/windows.
+      const stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:true});
+      const audioTracks=stream.getAudioTracks();
+      if(!audioTracks.length){stream.getTracks().forEach(t=>t.stop());throw new Error("No audio track was shared. Re-open the picker and enable tab/system audio sharing.");}
+      const id="src_"+Math.random().toString(36).slice(2,12);
+      const ctx=new (window.AudioContext||window.webkitAudioContext)();
+      await ctx.resume();
+      const input=ctx.createMediaStreamSource(new MediaStream(audioTracks));
+      const processor=ctx.createScriptProcessor(4096,1,1);
+      const mute=ctx.createGain(); mute.gain.value=0;
+      input.connect(processor); processor.connect(mute); mute.connect(ctx.destination);
+      const state={id,label:stream.getVideoTracks()[0]?.label||audioTracks[0].label||"Shared tab/window",stream,ctx,input,processor,mute,enabled:true,buffer:[],samples:0,lastSend:0};
+      processor.onaudioprocess=e=>{
+        if(!state.enabled) return;
+        const inputData=e.inputBuffer.getChannelData(0);
+        const ratio=ctx.sampleRate/16000;
+        for(let i=0;i<inputData.length;i+=ratio){
+          const ix=Math.min(inputData.length-1,Math.floor(i));
+          state.buffer.push(Math.max(-1,Math.min(1,inputData[ix])));
+        }
+        while(state.buffer.length>=4096){
+          const block=state.buffer.splice(0,4096), pcm=new Int16Array(4096);
+          for(let i=0;i<4096;i++) pcm[i]=Math.round(block[i]*32767);
+          const bytes=new Uint8Array(pcm.buffer); let binary="";
+          for(let i=0;i<bytes.length;i+=0x8000) binary+=String.fromCharCode(...bytes.subarray(i,Math.min(i+0x8000,bytes.length)));
+          const packet={t:Date.now(),rate:16000,enabled:true,label:state.label,s:btoa(binary)};
+          D.set(D.ref(db,"radio/admin/browserAudio/"+id),packet).catch(err=>setAdminStatus("BROWSER AUDIO WRITE FAILED: "+err.message,"r"));
+        }
+      };
+      stream.getTracks().forEach(track=>track.addEventListener("ended",()=>removeBrowserSource(id)));
+      browserSources.set(id,state); renderBrowserSources();
+      await D.set(D.ref(db,"radio/admin/browserAudio/"+id),{t:Date.now(),enabled:true,label:state.label,s:""});
+      setAdminStatus("CAPTURING: "+state.label,"g");
+    }catch(err){setAdminStatus("SOURCE NOT ADDED: "+err.message,"r");}
+  };
+  function removeBrowserSource(id){
+    const state=browserSources.get(id); if(!state)return;
+    state.processor.onaudioprocess=null;
+    state.stream.getTracks().forEach(t=>{try{t.stop();}catch(_){}});
+    try{state.input.disconnect();state.processor.disconnect();state.mute.disconnect();state.ctx.close();}catch(_){}
+    browserSources.delete(id);
+    D.set(D.ref(db,"radio/admin/browserAudio/"+id),null).catch(()=>{});
+    renderBrowserSources();
+  }
+  function renderBrowserSources(){
+    const box=$("adminBrowserSources"); box.innerHTML="";
+    if(!browserSources.size){box.innerHTML='<div class="adminNote">No browser tabs or windows selected.</div>';return;}
+    for(const [id,state] of browserSources){
+      const row=document.createElement("div");row.className="adminSource";
+      const label=document.createElement("label"), check=document.createElement("input");
+      check.type="checkbox";check.checked=state.enabled;
+      check.onchange=()=>{state.enabled=check.checked;state.buffer=[];D.set(D.ref(db,"radio/admin/browserAudio/"+id),{t:Date.now(),enabled:state.enabled,label:state.label,s:""}).catch(()=>{});};
+      const name=document.createElement("span");name.textContent=state.label+(state.enabled?" · ON":" · OFF");
+      label.append(check,name);
+      const remove=document.createElement("button");remove.textContent="REMOVE";remove.onclick=()=>removeBrowserSource(id);
+      row.append(label,remove);box.appendChild(row);
+    }
+  }
+  $("adminApply").onclick=async()=>{
+    const btn=$("adminApply"); btn.disabled=true; $("adminSaveState").textContent="SENDING...";
+    const control={
+      micDevice:$("adminMicDevice").value,
+      micEnabled:$("adminMicEnabled").value==="true",
+      aiEnabled:$("adminAiEnabled").value==="true",
+      systemMode:$("adminSystemMode").value,
+      online:$("adminOnline").value==="true",
+      updatedAt:Date.now()
+    };
+    try{
+      await D.set(D.ref(db,"radio/admin/control"),control);
+      $("adminSaveState").textContent="SETTINGS SENT. WAITING FOR CAPTURE COMPUTER.";
+      setAdminStatus("SETTINGS SENT","g");
+    }catch(err){$("adminSaveState").textContent="WRITE FAILED: "+err.message; setAdminStatus("WRITE FAILED: "+err.message,"r");}
+    finally{btn.disabled=false;}
+  };
+  async function loadAdminSettings(){
+    const [devicesSnap,controlSnap]=await Promise.all([
+      D.get(D.ref(db,"radio/admin/devices")),D.get(D.ref(db,"radio/admin/control"))
+    ]);
+    const devices=devicesSnap.val()||{};
+    const control=controlSnap.val()||{};
+    const fill=(id,items,selected,placeholder)=>{
+      const el=$(id); el.innerHTML="";
+      if(!items.length){const o=document.createElement("option");o.value="";o.textContent=placeholder;el.appendChild(o);return;}
+      for(const item of items){const o=document.createElement("option");o.value=String(item.id);o.textContent=item.name;el.appendChild(o);}
+      if(selected!==undefined && selected!==null) el.value=String(selected);
+    };
+    fill("adminMicDevice",devices.microphones||[],control.micDevice,"No microphones reported");
+    $("adminMicEnabled").value=String(control.micEnabled!==false);
+    $("adminAiEnabled").value=String(control.aiEnabled!==false);
+    $("adminSystemMode").value=control.systemMode||"all";
+    $("adminOnline").value=String(control.online!==false);
+  }
+  D.onValue(D.ref(db,"radio/admin/devices"),snap=>{ loadAdminSettings().catch(()=>{}); });
+
 }
 
 /* ============================ LOGS ============================
